@@ -1,5 +1,10 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
-import { Prisma } from '@prisma/client';
+import {
+  BadRequestException,
+  ConflictException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
+import { Prisma, reservations_status } from '@prisma/client';
 import { PrismaService } from '../../../common/database/prisma.service';
 import { getKstDateRange } from '../../dashboard/utils/kst-date-range.util';
 import {
@@ -9,6 +14,17 @@ import {
   ReservationResponseDto,
 } from '../dto/reservation.dto';
 import { toReservationResponse } from '../mappers/reservation.mapper';
+
+/** 손님에게 보이는 예약번호: 예약 id 끝 6자리(대소문자 무시). landing·lit-store displayCode와 같은 규칙 */
+const RESERVATION_CODE_PATTERN = /^[0-9a-z]{6}$/i;
+
+/** 체크인·체크아웃을 앞둔 상태 — 번호가 겹치면 이 상태의 예약을 우선한다 */
+const ACTIVE_STATUSES: reservations_status[] = [
+  reservations_status.pending,
+  reservations_status.pending_approval,
+  reservations_status.confirmed,
+  reservations_status.in_progress,
+];
 
 @Injectable()
 export class ReservationQueryService {
@@ -47,6 +63,48 @@ export class ReservationQueryService {
       storeId,
       reservationId,
     );
+
+    return toReservationResponse(reservation);
+  }
+
+  /**
+   * 손님이 보여준 6자리 예약번호로 이 매장의 예약을 찾는다(QR 없이 수동 체크인).
+   * 같은 매장에서 번호가 겹치면 진행 중 예약을 우선하고, 진행 중 예약끼리 겹치면 409.
+   */
+  async getStoreReservationByCode(
+    storeId: string,
+    code: string,
+  ): Promise<ReservationResponseDto> {
+    const normalized = code.trim().toLowerCase();
+    if (!RESERVATION_CODE_PATTERN.test(normalized)) {
+      throw new BadRequestException({
+        code: 'INVALID_RESERVATION_CODE',
+        message: '예약번호는 영문·숫자 6자리입니다.',
+      });
+    }
+
+    const candidates = await this.prisma.reservations.findMany({
+      where: { store_id: storeId, id: { endsWith: normalized } },
+      orderBy: { start_time: 'desc' },
+      take: 10,
+    });
+
+    const active = candidates.filter(
+      (r) => r.status !== null && ACTIVE_STATUSES.includes(r.status),
+    );
+    if (active.length > 1) {
+      throw new ConflictException({
+        code: 'RESERVATION_CODE_AMBIGUOUS',
+        message:
+          '같은 번호의 예약이 여러 건입니다. 예약 목록에서 처리해 주세요.',
+        details: { count: active.length },
+      });
+    }
+
+    const reservation = active[0] ?? candidates[0];
+    if (!reservation) {
+      throw this.reservationNotFound();
+    }
 
     return toReservationResponse(reservation);
   }

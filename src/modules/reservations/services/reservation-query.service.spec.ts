@@ -53,4 +53,84 @@ describe('ReservationQueryService', () => {
       total: 0,
     });
   });
+
+  describe('getStoreReservationByCode', () => {
+    const row = (id: string, status: reservations_status) =>
+      ({
+        id,
+        store_id: 'store_1',
+        status,
+        customer_name: '김손님',
+        phone_number: '01000000000',
+        start_time: new Date('2026-12-01T02:00:00Z'),
+        end_time: new Date('2026-12-01T06:00:00Z'),
+        duration: 4,
+        bag_count: 1,
+        total_amount: 4500,
+        luggage_image_urls: null,
+      }) as never;
+
+    it('finds the store reservation whose id ends with the code (case-insensitive)', async () => {
+      const { service, prisma } = createReservationQueryService();
+      prisma.reservations.findMany.mockResolvedValue([
+        row('res_aaaa-bbbb-cccc-abc123', reservations_status.confirmed),
+      ]);
+
+      const result = await service.getStoreReservationByCode(
+        'store_1',
+        ' ABC123 ',
+      );
+
+      expect(prisma.reservations.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: { store_id: 'store_1', id: { endsWith: 'abc123' } },
+        }),
+      );
+      expect(result.id).toBe('res_aaaa-bbbb-cccc-abc123');
+    });
+
+    it('prefers the active reservation when an old one shares the code', async () => {
+      const { service, prisma } = createReservationQueryService();
+      prisma.reservations.findMany.mockResolvedValue([
+        row('res_old-abc123', reservations_status.completed),
+        row('res_new-abc123', reservations_status.confirmed),
+      ]);
+
+      const result = await service.getStoreReservationByCode(
+        'store_1',
+        'abc123',
+      );
+
+      expect(result.id).toBe('res_new-abc123');
+    });
+
+    it('rejects with 409 when two active reservations share the code', async () => {
+      const { service, prisma } = createReservationQueryService();
+      prisma.reservations.findMany.mockResolvedValue([
+        row('res_a-abc123', reservations_status.confirmed),
+        row('res_b-abc123', reservations_status.in_progress),
+      ]);
+
+      await expect(
+        service.getStoreReservationByCode('store_1', 'abc123'),
+      ).rejects.toMatchObject({
+        response: { code: 'RESERVATION_CODE_AMBIGUOUS' },
+      });
+    });
+
+    it('returns 404 when nothing matches and 400 for a malformed code', async () => {
+      const { service, prisma } = createReservationQueryService();
+      prisma.reservations.findMany.mockResolvedValue([]);
+
+      await expect(
+        service.getStoreReservationByCode('store_1', 'abc123'),
+      ).rejects.toMatchObject({ response: { code: 'RESERVATION_NOT_FOUND' } });
+      await expect(
+        service.getStoreReservationByCode('store_1', 'ab-12'),
+      ).rejects.toMatchObject({
+        response: { code: 'INVALID_RESERVATION_CODE' },
+      });
+      expect(prisma.reservations.findMany).toHaveBeenCalledTimes(1);
+    });
+  });
 });

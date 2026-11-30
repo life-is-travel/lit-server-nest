@@ -259,6 +259,9 @@ MoSCoW 우선순위는 제품 핵심성을 기준으로 한 분류다.
 - ✅ `POST /checkout-by-token` — 토큰으로 예약 조회 후 `completed`로 전이하고 보관함을 해제한다.
 - ✅ 체크아웃 응답에는 고객의 미사용 쿠폰 존재 여부(`hasUnusedCoupon`)가 포함된다.
 - ✅ 토큰 미제공 → 401, 해당 매장에서 예약 미발견 → 404.
+- ✅ (QR 없이 수동 입력) `GET /api/reservations/by-code/:code` — 손님 화면의 6자리 예약번호(예약 id 끝 6자리, 대소문자 무시, landing·lit-store `displayCode`와 같은 규칙)로 **이 매장의** 예약을 찾는다. 이 엔드포인트는 F-016 비활성과 무관하게 항상 켜져 있다.
+  - 같은 매장에서 번호가 겹치면 진행 중(`pending`·`pending_approval`·`confirmed`·`in_progress`) 예약을 우선하고, 진행 중 예약끼리 겹치면 409 `RESERVATION_CODE_AMBIGUOUS`(`details.count`).
+  - 형식이 영문·숫자 6자리가 아니면 400 `INVALID_RESERVATION_CODE`, 없거나 다른 매장 예약이면 404 `RESERVATION_NOT_FOUND`.
 
 ### F-017 노쇼 처리 (`api/reservations`, `api/owner-actions`, 점주)
 **유저 스토리**: 점주로서 오지 않은 손님의 예약을 정리하기 위해 예약을 노쇼 처리한다.
