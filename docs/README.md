@@ -383,9 +383,10 @@ MoSCoW 우선순위는 제품 핵심성을 기준으로 한 분류다.
 
 - ✅ `POST /api/uploads/presign`(점주 JWT), `POST /api/customer/uploads/presign`(고객 JWT), `POST /api/guest/uploads/presign`(무인증, IP당 15 req/min)이 Cloudflare R2 PUT 프리사인 URL(5분 유효)을 발급한다. 응답은 `{ uploadUrl, objectKey, publicUrl? }`이며 `publicUrl`은 `CF_R2_PUBLIC_URL` 설정 시에만 포함된다.
 - ✅ `contentType`은 `image/jpeg|png|webp`만 허용하고 확장자는 `contentType`에서 결정된다. `folder`는 `stores/|reservations/|reviews/`(비회원은 `reservations/|reviews/`)로 시작해야 한다. 객체 키는 `{folder}/{timestamp}-{uuid}.{ext}`이며 프리사인 경로에는 파일 크기 제한이 없다.
-- ✅ `POST /api/guest/reservations/luggage-photos` — 예약 전 multipart 업로드. `uploadToken`(8~64자 영숫자·`_`·`-`) 필수, 파일 최대 3개·각 4MB·jpeg/png/webp, 키는 `guest-luggage/{uploadToken}/{uuid}.{ext}`. 30일 폐기는 R2 라이프사이클 규칙이 담당한다.
+- ✅ `POST /api/guest/reservations/luggage-photos` — 예약 전 multipart 업로드. `uploadToken`(8~64자 영숫자·`_`·`-`) 필수, 파일 최대 3개·각 4MB·jpeg/png/webp, 키는 `guest-luggage/{uploadToken}/{uuid}.{ext}`. 업로드 30일 뒤 폐기는 R2 라이프사이클 규칙이 담당한다(버킷 설정, 코드 밖).
 - ✅ 예약 생성 시 `luggageImageUrls`(최대 3)·`uploadToken`·`luggageCustomerMemo`(최대 500자)는 그룹 대표 행에만 저장된다.
 - ✅ `PATCH /api/guest/reservations/:id/luggage-photos` — `customerPhone` 또는 `customerEmail`로 본인을 확인하고(불일치 403), 예약 생성 후 24시간 이내에만 허용하며(400 `PHOTO_UPLOAD_WINDOW_EXPIRED`), 기존 사진에 이어 붙이되 최대 10장까지 유지한다. 저장 후 Discord 알림(F-020)이 발송된다.
+- ✅ (보유 기간, 개인정보처리방침 2026-12-06 시행) 매일 03:30(KST) `LuggagePhotoRetentionService`가 체크아웃 후 30일이 지난 예약의 짐 사진을 R2와 DB(`reservations`·`notifications.luggage_image_urls`)에서 지운다. 대상은 끝난 예약(`completed`·`cancelled`·`no_show`·`rejected`)이고, 기준 시각은 `actual_end_time`, 없으면 `end_time`이다. R2 삭제가 실패한 예약은 URL을 남겨 다음 날 다시 시도한다. 분쟁 보관 표시 기능은 아직 없어, 분쟁이 접수되면 운영자가 사진을 따로 내려받아 둔다.
 - ✅ `PUT /api/reservations/:id/luggage-owner-memo`(점주 JWT) — 점주 메모(최대 500자, 빈 문자열로 삭제)를 저장하며 다른 매장 예약 → 404. 메모와 짐 사진은 F-021 요약에 노출된다.
 - ✅ R2 환경변수(`CF_R2_ACCOUNT_ID`, `CF_R2_BUCKET`, `CF_R2_ACCESS_KEY_ID`, `CF_R2_SECRET_ACCESS_KEY`)는 필수이며 없으면 부팅이 실패한다.
 
