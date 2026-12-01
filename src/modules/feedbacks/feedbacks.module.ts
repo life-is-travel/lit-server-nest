@@ -1,6 +1,5 @@
 import { Module } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
-import { ThrottlerModule } from '@nestjs/throttler';
 import { PrismaModule } from '../../common/database/prisma.module';
 import { AdminAuthModule } from '../admin-auth/admin-auth.module';
 import { AuthModule } from '../auth/auth.module';
@@ -10,35 +9,12 @@ import { FeedbacksController } from './feedbacks.controller';
 import { FeedbackThrottlerGuard } from './guards/feedback-throttler.guard';
 import { FeedbacksService } from './services/feedbacks.service';
 
+/**
+ * 요청 횟수 제한 설정은 AuthModule(전역 ThrottlerModule) 한 곳에만 둔다.
+ * 피드백 작성 한도(30초 1회)는 FeedbacksController의 @Throttle이 정한다.
+ */
 @Module({
-  imports: [
-    ConfigModule,
-    PrismaModule,
-    AuthModule,
-    AdminAuthModule,
-    ThrottlerModule.forRoot([
-      {
-        ttl: 30_000,
-        limit: 1,
-        getTracker: (request: Record<string, unknown>) => {
-          const headers = request.headers as
-            | Record<string, string | string[] | undefined>
-            | undefined;
-          const forwardedFor = headers?.['x-forwarded-for'];
-
-          if (Array.isArray(forwardedFor)) {
-            return forwardedFor[0]?.split(',')[0]?.trim() || 'unknown';
-          }
-
-          if (typeof forwardedFor === 'string') {
-            return forwardedFor.split(',')[0]?.trim() || 'unknown';
-          }
-
-          return typeof request.ip === 'string' ? request.ip : 'unknown';
-        },
-      },
-    ]),
-  ],
+  imports: [ConfigModule, PrismaModule, AuthModule, AdminAuthModule],
   controllers: [
     FeedbacksController,
     CustomerFeedbacksController,

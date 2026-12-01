@@ -15,6 +15,7 @@ import {
 } from '@nestjs/swagger';
 import { CurrentStore } from '../auth/decorators/current-store.decorator';
 import { StaffAllowed } from '../auth/decorators/staff-allowed.decorator';
+import { Throttle } from '@nestjs/throttler';
 import { AuthThrottlerGuard } from '../auth/guards/auth-throttler.guard';
 import type { AuthenticatedStore } from '../auth/guards/store-auth.guard';
 import { StoreAuthGuard } from '../auth/guards/store-auth.guard';
@@ -36,6 +37,8 @@ export class StaffAuthController {
     return this.staffService.redeem(dto);
   }
 
+  // 로그인된 세션 유지용이라 로그인 한도(15분 5회)가 아니라 넉넉한 한도를 쓴다.
+  @Throttle({ default: { limit: 30, ttl: 60_000 } })
   @Post('leave')
   @StaffAllowed()
   @UseGuards(StoreAuthGuard)

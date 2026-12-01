@@ -71,6 +71,8 @@ export class AuthController {
     return this.authService.login(dto);
   }
 
+  // 로그인된 세션 유지용이라 로그인 한도(15분 5회)가 아니라 넉넉한 한도를 쓴다.
+  @Throttle({ default: { limit: 30, ttl: 60_000 } })
   @Post('logout')
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: '매장 Refresh Token을 폐기합니다.' })
@@ -79,6 +81,8 @@ export class AuthController {
     return this.authService.logout(dto);
   }
 
+  // 로그인된 세션 유지용이라 로그인 한도(15분 5회)가 아니라 넉넉한 한도를 쓴다.
+  @Throttle({ default: { limit: 30, ttl: 60_000 } })
   @Post('refresh')
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: '매장 Access Token을 재발급합니다.' })
@@ -87,6 +91,7 @@ export class AuthController {
     return this.authService.refresh(dto);
   }
 
+  @Throttle({ default: { limit: 10, ttl: 60_000 } })
   @Patch('password')
   @UseGuards(StoreAuthGuard)
   @ApiBearerAuth()
@@ -100,6 +105,7 @@ export class AuthController {
     return this.authService.changePassword(storeId, dto);
   }
 
+  @Throttle({ default: { limit: 10, ttl: 60_000 } })
   @Post('withdraw')
   @UseGuards(StoreAuthGuard)
   @ApiBearerAuth()
@@ -112,6 +118,7 @@ export class AuthController {
     return this.authService.withdraw(storeId, dto);
   }
 
+  @Throttle({ default: { limit: 10, ttl: 60_000 } })
   @Post('store-closure')
   @UseGuards(StoreAuthGuard)
   @ApiBearerAuth()
