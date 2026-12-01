@@ -103,6 +103,8 @@ const createAuthService = () => {
     },
     store_status: { create: jest.fn() },
     refresh_tokens: {
+      create: jest.fn(),
+      update: jest.fn(),
       deleteMany: jest.fn(),
     },
     reservations: {
@@ -173,6 +175,9 @@ const createAuthService = () => {
     generateAccessToken: jest.fn().mockReturnValue('access-token'),
     generateRefreshToken: jest.fn().mockReturnValue('refresh-token'),
     generateStaffAccessToken: jest.fn().mockReturnValue('staff-access-token'),
+    generateStaffRefreshToken: jest
+      .fn()
+      .mockReturnValue('staff-rotated-refresh'),
     getStoreRefreshTokenExpiresAt: jest
       .fn()
       .mockReturnValue(new Date('2026-02-01T00:00:00.000Z')),
@@ -719,6 +724,114 @@ describe('AuthService', () => {
       'owner@example.com',
     );
     expect(result).toEqual({ token: 'access-token', expiresIn: 3600 });
+  });
+
+  describe('refresh — rotate(쓰는 동안 로그인 유지)', () => {
+    const ownerRow = {
+      id: 7,
+      store_id: 'store_1',
+      staff_id: null,
+      expires_at: new Date(Date.now() + 200 * 24 * 60 * 60_000),
+    };
+
+    const setUpOwner = () => {
+      const ctx = createAuthService();
+      ctx.tokenService.verifyRefreshToken.mockReturnValue({
+        storeId: 'store_1',
+        type: 'refresh',
+      });
+      ctx.prisma.refresh_tokens.findFirst.mockResolvedValue(ownerRow);
+      ctx.prisma.stores.findUnique.mockResolvedValue({
+        id: 'store_1',
+        owners: { email: 'owner@example.com' },
+      });
+      return ctx;
+    };
+
+    it('rotate: true면 새 refresh 토큰을 365일로 저장하고 함께 돌려준다', async () => {
+      const { service, tx, tokenService } = setUpOwner();
+      tokenService.generateRefreshToken.mockReturnValue('rotated-refresh');
+
+      const result = await service.refresh({
+        refreshToken: 'refresh-token',
+        rotate: true,
+      });
+
+      expect(result).toEqual({
+        token: 'access-token',
+        expiresIn: 3600,
+        refreshToken: 'rotated-refresh',
+      });
+      expect(tokenService.generateRefreshToken).toHaveBeenCalledWith(
+        'store_1',
+        'owner@example.com',
+      );
+      expect(tx.refresh_tokens.create).toHaveBeenCalledWith({
+        data: {
+          store_id: 'store_1',
+          staff_id: null,
+          token: 'rotated-refresh',
+          expires_at: new Date('2026-02-01T00:00:00.000Z'),
+        },
+      });
+    });
+
+    it('이전 토큰은 바로 지우지 않고 5분만 더 받아준다(응답 유실·동시 요청 대비)', async () => {
+      const { service, tx } = setUpOwner();
+      const before = Date.now();
+
+      await service.refresh({ refreshToken: 'refresh-token', rotate: true });
+
+      const update = tx.refresh_tokens.update.mock.calls[0][0] as {
+        where: { id: number };
+        data: { expires_at: Date };
+      };
+      expect(update.where).toEqual({ id: 7 });
+      const graceMs = update.data.expires_at.getTime() - before;
+      expect(graceMs).toBeGreaterThanOrEqual(5 * 60_000 - 1000);
+      expect(graceMs).toBeLessThanOrEqual(5 * 60_000 + 1000);
+      expect(tx.refresh_tokens.deleteMany).toHaveBeenCalledWith({
+        where: { store_id: 'store_1', expires_at: { lte: expect.any(Date) } },
+      });
+    });
+
+    it('rotate를 안 보내는 예전 앱에는 지금처럼 access 토큰만 준다', async () => {
+      const { service, prisma, tx } = setUpOwner();
+
+      const result = await service.refresh({ refreshToken: 'refresh-token' });
+
+      expect(result).toEqual({ token: 'access-token', expiresIn: 3600 });
+      expect(prisma.$transaction).not.toHaveBeenCalled();
+      expect(tx.refresh_tokens.create).not.toHaveBeenCalled();
+    });
+
+    it('직원 세션도 직원 refresh 토큰으로 바꿔 준다', async () => {
+      const { service, prisma, tx, tokenService } = createAuthService();
+      tokenService.verifyRefreshToken.mockReturnValue({
+        storeId: 'store_1',
+        staffId: 'staff_1',
+        role: 'staff',
+        type: 'refresh',
+      });
+      prisma.refresh_tokens.findFirst.mockResolvedValue({
+        ...ownerRow,
+        staff_id: 'staff_1',
+      });
+      prisma.store_staff.findFirst.mockResolvedValue({ id: 'staff_1' });
+
+      const result = await service.refresh({
+        refreshToken: 'staff-refresh',
+        rotate: true,
+      });
+
+      expect(result).toMatchObject({ refreshToken: 'staff-rotated-refresh' });
+      expect(tx.refresh_tokens.create).toHaveBeenCalledWith({
+        data: expect.objectContaining({
+          staff_id: 'staff_1',
+          token: 'staff-rotated-refresh',
+        }),
+      });
+    });
   });
 
   describe('refresh — 직원 세션', () => {

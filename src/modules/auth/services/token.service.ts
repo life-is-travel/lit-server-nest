@@ -1,3 +1,4 @@
+import { randomUUID } from 'crypto';
 import { Injectable, UnauthorizedException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { JwtService } from '@nestjs/jwt';
@@ -53,6 +54,8 @@ export class TokenService {
           'JWT_REFRESH_TOKEN_SECRET',
         ),
         expiresIn: this.getStoreRefreshTokenExpiresInSeconds(),
+        // 같은 초에 두 번 발급해도 토큰 문자열이 겹치지 않게 한다(재발급마다 새 토큰).
+        jwtid: randomUUID(),
       },
     );
   }
@@ -89,6 +92,8 @@ export class TokenService {
           'JWT_REFRESH_TOKEN_SECRET',
         ),
         expiresIn: this.getStoreRefreshTokenExpiresInSeconds(),
+        // 같은 초에 두 번 발급해도 토큰 문자열이 겹치지 않게 한다(재발급마다 새 토큰).
+        jwtid: randomUUID(),
       },
     );
   }

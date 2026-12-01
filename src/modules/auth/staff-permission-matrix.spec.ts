@@ -22,6 +22,7 @@ const STAFF_ALLOWED: Record<string, string[]> = {
     'createReservation',
     'getReservations',
     'getReservation',
+    'getReservationByCode',
     'approveReservation',
     'updateReservationStatus',
     'storeCheckin',

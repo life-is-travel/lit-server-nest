@@ -75,6 +75,8 @@ const WITHDRAWN_EMAIL_DOMAIN = 'withdrawn.invalid';
 
 const MAX_LOGIN_FAILURES = 5;
 const LOGIN_LOCK_MINUTES = 10;
+/** 새 refresh 토큰을 준 뒤 이전 토큰을 더 받아주는 시간(응답 유실·동시 요청 대비) */
+const ROTATED_REFRESH_GRACE_MS = 5 * 60_000;
 
 @Injectable()
 export class AuthService {
@@ -426,18 +428,44 @@ export class AuthService {
     }
 
     if (tokenRecord.staff_id) {
-      return this.refreshStaffSession(
+      const session = await this.refreshStaffSession(
         tokenRecord.store_id,
         tokenRecord.staff_id,
       );
+      if (!dto.rotate) return session;
+
+      const refreshToken = this.tokenService.generateStaffRefreshToken(
+        tokenRecord.store_id,
+        tokenRecord.staff_id,
+      );
+      await this.rotateRefreshToken(tokenRecord, refreshToken);
+      return { ...session, refreshToken };
     }
 
+    const { session, ownerEmail } = await this.refreshOwnerSession(
+      tokenRecord.store_id,
+      payload.storeId,
+    );
+    if (!dto.rotate) return session;
+
+    const refreshToken = this.tokenService.generateRefreshToken(
+      tokenRecord.store_id,
+      ownerEmail,
+    );
+    await this.rotateRefreshToken(tokenRecord, refreshToken);
+    return { ...session, refreshToken };
+  }
+
+  private async refreshOwnerSession(
+    storeId: string,
+    payloadStoreId: string,
+  ): Promise<{ session: RefreshAccessTokenResponseDto; ownerEmail: string }> {
     const store = await this.prisma.stores.findUnique({
-      where: { id: tokenRecord.store_id },
+      where: { id: storeId },
       select: { id: true, owners: { select: { email: true } } },
     });
 
-    if (!store || store.id !== payload.storeId || !store.owners) {
+    if (!store || store.id !== payloadStoreId || !store.owners) {
       throw new NotFoundException({
         code: 'STORE_NOT_FOUND',
         message: '점포를 찾을 수 없습니다.',
@@ -445,12 +473,54 @@ export class AuthService {
     }
 
     return {
-      token: this.tokenService.generateAccessToken(
-        store.id,
-        store.owners.email,
-      ),
-      expiresIn: this.tokenService.getAccessTokenExpiresInSeconds(),
+      session: {
+        token: this.tokenService.generateAccessToken(
+          store.id,
+          store.owners.email,
+        ),
+        expiresIn: this.tokenService.getAccessTokenExpiresInSeconds(),
+      },
+      ownerEmail: store.owners.email,
     };
+  }
+
+  /**
+   * 쓰는 동안 로그인이 이어지도록 refresh 토큰을 새로 발급해 유효기간을 다시 시작한다.
+   * 이전 토큰은 바로 지우지 않고 잠깐(ROTATED_REFRESH_GRACE_MS) 더 살려 둔다.
+   * 응답이 중간에 끊기거나 같은 토큰으로 요청이 겹쳐도 로그아웃되지 않게 하기 위함이다.
+   * 만료된 이전 토큰들은 이때 함께 정리한다.
+   */
+  private async rotateRefreshToken(
+    record: {
+      id: number;
+      store_id: string;
+      staff_id: string | null;
+      expires_at: Date;
+    },
+    refreshToken: string,
+  ): Promise<void> {
+    const now = new Date();
+    const graceUntil = new Date(now.getTime() + ROTATED_REFRESH_GRACE_MS);
+
+    await this.prisma.$transaction(async (tx) => {
+      await tx.refresh_tokens.create({
+        data: {
+          store_id: record.store_id,
+          staff_id: record.staff_id,
+          token: refreshToken,
+          expires_at: this.tokenService.getStoreRefreshTokenExpiresAt(),
+        },
+      });
+      if (record.expires_at > graceUntil) {
+        await tx.refresh_tokens.update({
+          where: { id: record.id },
+          data: { expires_at: graceUntil },
+        });
+      }
+      await tx.refresh_tokens.deleteMany({
+        where: { store_id: record.store_id, expires_at: { lte: now } },
+      });
+    });
   }
 
   /** 직원(F-024) 세션 갱신. 해제된 직원·탈퇴한 매장이면 거부한다. */
