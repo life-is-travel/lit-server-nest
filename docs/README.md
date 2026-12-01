@@ -100,7 +100,8 @@ MoSCoW 우선순위는 제품 핵심성을 기준으로 한 분류다.
 - ✅ 인증코드는 6자리, 유효기간 180초이며 최대 5회 검증 시도 후 만료된다.
 - ✅ 이메일 인증을 통과해야만 `register`로 점주 계정을 생성할 수 있다.
 - ✅ 로그인 성공 시 access 토큰(1시간)과 refresh 토큰을 발급한다. 점주·직원(F-024) refresh 토큰 유효기간은 `STORE_REFRESH_TOKEN_EXPIRES_IN`(기본 `365d`)을 따르며, 고객 refresh 토큰은 기존 `JWT_REFRESH_TOKEN_EXPIRES_IN`을 그대로 쓴다.
-- ✅ `POST /api/auth/refresh`는 refresh 토큰을 회전하지 않는다. 같은 refresh 토큰으로 여러 번(동시 요청 포함) 갱신할 수 있으며, DB에 저장된 토큰이 삭제되면 즉시 갱신이 거부된다.
+- ✅ `POST /api/auth/refresh`는 기본적으로 refresh 토큰을 회전하지 않는다. 같은 refresh 토큰으로 여러 번(동시 요청 포함) 갱신할 수 있으며, DB에 저장된 토큰이 삭제되면 즉시 갱신이 거부된다.
+- ✅ (쓰는 동안 로그인 유지) 요청에 `rotate: true`를 보내면 점주·직원 refresh 토큰을 새로 발급해 응답 `refreshToken`으로 준다. 새 토큰은 `STORE_REFRESH_TOKEN_EXPIRES_IN`(기본 365일)부터 다시 센다. 이전 토큰은 바로 지우지 않고 **5분** 더 받아준다(응답 유실·동시 요청 대비). 이때 이 매장의 만료된 refresh 토큰 행도 정리한다. `rotate`를 안 보내는 예전 앱은 그대로 동작한다. refresh 토큰에는 `jti`(무작위)를 넣어 같은 초에 발급해도 겹치지 않는다.
 - ✅ 점주 access 토큰 페이로드는 `{ storeId, email, type, role: 'owner' }`다. `role`이 없는 토큰(이 변경 이전 발급분)은 점주로 간주한다.
 - ✅ 인증 API는 15분 동안 5회를 초과하면 레이트리밋으로 차단된다(`AUTH_RATE_LIMIT_*`).
 - ✅ 비밀번호는 평문이 아닌 bcryptjs 해시로 저장된다.
@@ -415,7 +416,7 @@ MoSCoW 우선순위는 제품 핵심성을 기준으로 한 분류다.
 
 **직원 권한 (기본 거부)**
 - ✅ 직원 토큰은 아래 허용 목록의 API만 호출할 수 있고, 그 밖의 점주 API는 403 `OWNER_ONLY`다. 점주 토큰은 기존과 같이 모든 점주 API를 쓴다.
-- ✅ 직원 허용: 예약 목록·상세·생성·승인·체크인·노쇼·짐 점주 메모(`GET/POST /api/reservations`, `GET :id`, `PUT :id/approve|checkin|no-show|luggage-owner-memo`), 예약 상태 변경(`PUT :id/status`, 단 아래 제한), 업로드 프리사인(`POST /api/uploads/presign`), 보관함 조회(`GET /api/storages`, `GET :id`), 영업 상태(`GET/PUT /api/store/status`, `POST open|close`), 매장 정보·설정 조회(`GET /api/store`, `GET /api/store/settings`), 대시보드 요약·실시간(`GET /api/dashboard/summary|realtime`), 리뷰 조회(`GET /api/reviews`, `GET statistics`), 쿠폰 정책 조회(`GET /api/store/coupons/policies`, `GET :id`), 본인 세션(`POST /api/auth/refresh|logout|staff/leave`), 푸시 기기 등록·해제(`POST/DELETE /api/store/push-devices`, F-025).
+- ✅ 직원 허용: 예약 목록·상세·생성·승인·체크인·노쇼·짐 점주 메모(`GET/POST /api/reservations`, `GET :id`, `GET by-code/:code`, `PUT :id/approve|checkin|no-show|luggage-owner-memo`), 예약 상태 변경(`PUT :id/status`, 단 아래 제한), 업로드 프리사인(`POST /api/uploads/presign`), 보관함 조회(`GET /api/storages`, `GET :id`), 영업 상태(`GET/PUT /api/store/status`, `POST open|close`), 매장 정보·설정 조회(`GET /api/store`, `GET /api/store/settings`), 대시보드 요약·실시간(`GET /api/dashboard/summary|realtime`), 리뷰 조회(`GET /api/reviews`, `GET statistics`), 쿠폰 정책 조회(`GET /api/store/coupons/policies`, `GET :id`), 본인 세션(`POST /api/auth/refresh|logout|staff/leave`), 푸시 기기 등록·해제(`POST/DELETE /api/store/push-devices`, F-025).
 - ✅ 직원은 예약 거절·취소(`PUT :id/reject|cancel`)를 할 수 없고, `PUT :id/status`로도 `rejected`·`cancelled`로 바꿀 수 없다(403 `OWNER_ONLY`).
 - ✅ 직원이 받는 대시보드 `summary`·`realtime` 응답의 매출 금액 필드는 `null`이다.
 - ✅ 직원이 받는 `GET /api/store` 응답과 redeem `user_info`에는 점주 개인·사업자 신원 정보(`email`, `phoneNumber`, `notificationPhone(s)`, `businessNumber`, `representativeName`)가 비어 있다(`null`/`[]`).

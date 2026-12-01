@@ -216,3 +216,22 @@ describe('TokenService (store owner/staff tokens)', () => {
     ).toBe(30 * DAY);
   });
 });
+
+describe('TokenService (store refresh tokens)', () => {
+  // 재발급(rotate) 때 같은 초에 두 번 발급돼도 DB에서 서로 다른 토큰이어야 한다.
+  it('같은 매장·같은 초에 발급해도 refresh 토큰이 서로 다르다', () => {
+    const { service } = createTokenService();
+
+    const first = service.generateRefreshToken('store_1', 'owner@example.com');
+    const second = service.generateRefreshToken('store_1', 'owner@example.com');
+    const staffFirst = service.generateStaffRefreshToken('store_1', 'staff_1');
+    const staffSecond = service.generateStaffRefreshToken('store_1', 'staff_1');
+
+    expect(first).not.toBe(second);
+    expect(staffFirst).not.toBe(staffSecond);
+    expect(service.verifyRefreshToken(second)).toMatchObject({
+      storeId: 'store_1',
+      type: 'refresh',
+    });
+  });
+});

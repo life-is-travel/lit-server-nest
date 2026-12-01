@@ -91,6 +91,10 @@ export class RefreshAccessTokenResponseDto {
 
   @ApiProperty({ example: 3600 })
   expiresIn: number;
+
+  /** rotate: true로 요청했을 때만. 앱은 이 값으로 저장된 refresh 토큰을 바꿔야 한다. */
+  @ApiPropertyOptional()
+  refreshToken?: string;
 }
 
 /** 점주가 가진 열린 매장(F-026) */
