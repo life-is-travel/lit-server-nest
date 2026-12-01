@@ -89,6 +89,17 @@ export class R2StorageService {
   }
 
   /**
+   * getPublicUrl의 반대. 우리 버킷 퍼블릭 URL이면 오브젝트 키를, 아니면 null을 돌려준다.
+   */
+  keyFromPublicUrl(url: string): string | null {
+    if (!this.publicUrl) return null;
+    const prefix = `${this.publicUrl.replace(/\/$/, '')}/`;
+    if (!url.startsWith(prefix)) return null;
+    const key = decodeURIComponent(url.slice(prefix.length).split(/[?#]/)[0]);
+    return key.length > 0 ? key : null;
+  }
+
+  /**
    * 오브젝트의 퍼블릭 URL을 반환합니다.
    * CF_R2_PUBLIC_URL이 설정되지 않은 경우 null을 반환합니다.
    */

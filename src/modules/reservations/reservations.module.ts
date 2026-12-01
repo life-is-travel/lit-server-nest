@@ -15,6 +15,7 @@ import { ReservationQueryService } from './services/reservation-query.service';
 import { ReservationStatusService } from './services/reservation-status.service';
 import { ReservationStorageService } from './services/reservation-storage.service';
 import { ReservationAutoCompleteService } from './services/reservation-auto-complete.service';
+import { LuggagePhotoRetentionService } from './services/luggage-photo-retention.service';
 
 @Module({
   imports: [AuthModule, CouponsModule, NotificationsModule],
@@ -34,6 +35,7 @@ import { ReservationAutoCompleteService } from './services/reservation-auto-comp
     ReservationStatusService,
     ReservationStorageService,
     ReservationAutoCompleteService,
+    LuggagePhotoRetentionService,
   ],
   exports: [ReservationNoShowService, ReservationStorageService],
 })
