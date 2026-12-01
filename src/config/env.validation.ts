@@ -60,6 +60,10 @@ export const envValidationSchema = Joi.object({
   // 없으면 공휴일 자동 동기화를 건너뛰고 DB에 들어있는 값(시드·수동 추가)만 쓴다.
   DATA_GO_KR_SERVICE_KEY: Joi.string().allow('', null).optional(),
 
+  // 공공데이터포털 국세청 사업자등록 상태조회 API 인증키(Decoding 키).
+  // 가입·매장 추가 때 서버가 계속사업자인지 확인한다 — 없으면 가입을 받을 수 없어 필수.
+  NTS_SERVICE_KEY: Joi.string().required(),
+
   // Cloudflare R2 Object Storage
   CF_R2_ACCOUNT_ID: Joi.string().required(),
   CF_R2_BUCKET: Joi.string().required(),

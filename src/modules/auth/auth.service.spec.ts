@@ -4,6 +4,7 @@ import {
   BadRequestException,
   ConflictException,
   NotFoundException,
+  ServiceUnavailableException,
   UnauthorizedException,
 } from '@nestjs/common';
 import { stores } from '@prisma/client';
@@ -185,12 +186,18 @@ const createAuthService = () => {
     verifyRefreshToken: jest.fn(),
   };
 
+  const businessVerificationService = {
+    assertActive: jest.fn().mockResolvedValue(undefined),
+    getStatus: jest.fn(),
+  };
+
   const service = new AuthService(
     prisma as never,
     emailVerificationService as never,
     mailService as never,
     passwordService,
     tokenService as never,
+    businessVerificationService as never,
   );
 
   return {
@@ -200,6 +207,7 @@ const createAuthService = () => {
     passwordService,
     tokenService,
     emailVerificationService,
+    businessVerificationService,
   };
 };
 
@@ -366,6 +374,7 @@ describe('AuthService', () => {
         email: 'New@Example.com',
         password: 'password123',
         businessName: ' 새 매장 ',
+        businessNumber: '123-45-67890',
       });
 
       const ownerId = tx.owners.create.mock.calls[0][0].data.id as string;
@@ -396,8 +405,47 @@ describe('AuthService', () => {
           email: 'owner@example.com',
           password: 'password123',
           businessName: '새 매장',
+          businessNumber: '1234567890',
         }),
       ).rejects.toBeInstanceOf(BadRequestException);
+      expect(tx.owners.create).not.toHaveBeenCalled();
+    });
+
+    it('사업자번호 없이 보내면 국세청 확인을 건너뛰지 않고 거절한다', async () => {
+      const { service, prisma, tx, businessVerificationService } =
+        createAuthService();
+      prisma.owners.findUnique.mockResolvedValue(null);
+
+      await expect(
+        service.register({
+          email: 'new@example.com',
+          password: 'password123',
+          businessName: '새 매장',
+        }),
+      ).rejects.toBeInstanceOf(BadRequestException);
+      expect(businessVerificationService.assertActive).not.toHaveBeenCalled();
+      expect(tx.owners.create).not.toHaveBeenCalled();
+    });
+
+    it('국세청이 계속사업자가 아니라고 하거나 응답하지 않으면 점주를 만들지 않는다', async () => {
+      const { service, prisma, tx, businessVerificationService } =
+        createAuthService();
+      prisma.owners.findUnique.mockResolvedValue(null);
+      businessVerificationService.assertActive.mockRejectedValue(
+        new ServiceUnavailableException(),
+      );
+
+      await expect(
+        service.register({
+          email: 'new@example.com',
+          password: 'password123',
+          businessName: '새 매장',
+          businessNumber: '1234567890',
+        }),
+      ).rejects.toBeInstanceOf(ServiceUnavailableException);
+      expect(businessVerificationService.assertActive).toHaveBeenCalledWith(
+        '1234567890',
+      );
       expect(tx.owners.create).not.toHaveBeenCalled();
     });
   });
@@ -446,10 +494,14 @@ describe('AuthService', () => {
 
     it('매장을 추가하면 같은 점주 아래 이메일 없이 만들고 그 매장 토큰을 준다', async () => {
       const { service, prisma, tx } = createAuthService();
-      prisma.stores.findUnique.mockResolvedValue(ownedStore());
+      prisma.stores.findUnique.mockImplementation(
+        (args: { where: { business_number?: string } }) =>
+          Promise.resolve(args.where.business_number ? null : ownedStore()),
+      );
 
       const result = await service.addStore('store_1', {
         businessName: '슬로우버터',
+        businessNumber: '2234567890',
       });
 
       expect(tx.stores.create).toHaveBeenCalledWith({

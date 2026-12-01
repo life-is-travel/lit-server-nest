@@ -22,6 +22,7 @@ import {
   OwnerSessionResponseDto,
   RefreshAccessTokenResponseDto,
 } from './dto/auth-response.dto';
+import { BusinessStatusQueryDto } from './dto/business-status.dto';
 import { ChangePasswordDto } from './dto/change-password.dto';
 import { LoginDto } from './dto/login.dto';
 import { RefreshTokenDto } from './dto/refresh-token.dto';
@@ -52,6 +53,19 @@ export class AuthController {
   @ApiOkResponse()
   verifyEmailCode(@Body() dto: VerifyEmailCodeDto) {
     return this.authService.verifyEmailCode(dto);
+  }
+
+  // 가입 화면에서 번호를 고쳐 가며 몇 번 누를 수 있어 로그인 한도보다 넉넉히, 대신 분당으로 묶는다.
+  @Post('business/status')
+  @HttpCode(HttpStatus.OK)
+  @Throttle({ default: { limit: 10, ttl: 60_000 } })
+  @ApiOperation({
+    summary:
+      '사업자등록번호의 국세청 상태(계속·휴업·폐업·미등록)를 조회합니다.',
+  })
+  @ApiOkResponse()
+  getBusinessStatus(@Body() dto: BusinessStatusQueryDto) {
+    return this.authService.getBusinessStatus(dto.businessNumber);
   }
 
   @Post('register')

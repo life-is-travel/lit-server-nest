@@ -31,6 +31,10 @@ import { EmailVerificationService } from './services/email-verification.service'
 import { MailService } from './services/mail.service';
 import { PasswordService } from './services/password.service';
 import { TokenService } from './services/token.service';
+import {
+  BusinessVerificationService,
+  normalizeBusinessNumber,
+} from './services/business-verification.service';
 import { createFallbackStoreSlug, slugify } from './utils/slug.util';
 
 type EmailVerificationSentResponse = {
@@ -86,7 +90,13 @@ export class AuthService {
     private readonly mailService: MailService,
     private readonly passwordService: PasswordService,
     private readonly tokenService: TokenService,
+    private readonly businessVerificationService: BusinessVerificationService,
   ) {}
+
+  /** 가입 전 사업자 상태 조회 — 앱이 국세청을 직접 부르지 않도록 서버가 대신 묻는다. */
+  getBusinessStatus(businessNumber: string) {
+    return this.businessVerificationService.getStatus(businessNumber);
+  }
 
   async sendEmailVerification(
     dto: SendEmailVerificationDto,
@@ -129,10 +139,7 @@ export class AuthService {
 
     await this.emailVerificationService.assertEmailVerified(email);
     await this.assertEmailAvailable(email);
-
-    if (dto.businessNumber) {
-      await this.assertBusinessNumberAvailable(dto.businessNumber);
-    }
+    await this.assertBusinessVerified(dto.businessNumber);
 
     const passwordHash = await this.passwordService.hash(dto.password);
     const ownerId = `owner_${randomUUID()}`;
@@ -259,10 +266,7 @@ export class AuthService {
     dto: AddStoreDto,
   ): Promise<OwnerSessionResponseDto> {
     const owner = await this.findOwnerOfStore(storeId);
-
-    if (dto.businessNumber) {
-      await this.assertBusinessNumberAvailable(dto.businessNumber);
-    }
+    await this.assertBusinessVerified(dto.businessNumber);
 
     const createdStore = await this.prisma.$transaction((tx) =>
       this.createStoreInTx(tx, owner.id, dto, null),
@@ -570,6 +574,17 @@ export class AuthService {
         details: { email },
       });
     }
+  }
+
+  /**
+   * 사업자번호는 필수이고, 중복이 아니며, 국세청 기준 계속사업자여야 한다.
+   * 앱에서만 확인하면 API를 직접 호출해 우회할 수 있어 서버가 다시 확인한다.
+   * 국세청이 응답하지 않으면 503으로 거절한다(확인 없이 가입시키지 않음).
+   */
+  private async assertBusinessVerified(businessNumber?: string): Promise<void> {
+    const normalized = normalizeBusinessNumber(businessNumber ?? '');
+    await this.assertBusinessNumberAvailable((businessNumber ?? '').trim());
+    await this.businessVerificationService.assertActive(normalized);
   }
 
   private async assertBusinessNumberAvailable(
