@@ -76,6 +76,22 @@ export class ReservationsController {
     return this.reservationQueryService.listStoreReservations(storeId, query);
   }
 
+  @Get('by-code/:code')
+  @ApiOperation({
+    summary: '손님이 보여준 6자리 예약번호로 이 매장의 예약을 조회합니다.',
+  })
+  @ApiOkResponse({ type: ReservationResponseDto })
+  @StaffAllowed()
+  getReservationByCode(
+    @CurrentStoreId() storeId: string,
+    @Param('code') code: string,
+  ) {
+    return this.reservationQueryService.getStoreReservationByCode(
+      storeId,
+      code,
+    );
+  }
+
   @Get(':id')
   @ApiOperation({ summary: '매장 예약 상세를 조회합니다.' })
   @ApiOkResponse({ type: ReservationResponseDto })
