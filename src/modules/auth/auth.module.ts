@@ -11,6 +11,7 @@ import { EmailVerificationService } from './services/email-verification.service'
 import { MailService } from './services/mail.service';
 import { PasswordService } from './services/password.service';
 import { TokenService } from './services/token.service';
+import { BusinessVerificationService } from './services/business-verification.service';
 
 @Module({
   imports: [JwtModule.register({}), authThrottlerModule],
@@ -18,6 +19,7 @@ import { TokenService } from './services/token.service';
   providers: [
     AuthService,
     AuthThrottlerGuard,
+    BusinessVerificationService,
     EmailVerificationService,
     MailService,
     PasswordService,
