@@ -48,7 +48,13 @@ export class BusinessVerificationService {
 
   async getStatus(rawBusinessNumber: string): Promise<BusinessStatusResult> {
     const businessNumber = normalizeBusinessNumber(rawBusinessNumber);
-    const serviceKey = this.configService.getOrThrow<string>('NTS_SERVICE_KEY');
+    const rawKey = this.configService.getOrThrow<string>(
+      'DATA_GO_KR_SERVICE_KEY',
+    );
+    // Encoding 키(%가 들어 있음)를 넣어도 두 번 인코딩되지 않게 한 번 풀어서 쓴다.
+    const serviceKey = rawKey.includes('%')
+      ? decodeURIComponent(rawKey)
+      : rawKey;
     const url = `${NTS_STATUS_URL}?serviceKey=${encodeURIComponent(serviceKey)}&returnType=JSON`;
 
     let json: NtsStatusResponse;

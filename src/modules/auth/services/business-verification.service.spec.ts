@@ -4,9 +4,12 @@ import {
 } from '@nestjs/common';
 import { BusinessVerificationService } from './business-verification.service';
 
-const createService = () => {
-  const configService = { getOrThrow: jest.fn().mockReturnValue('key+/=') };
-  return new BusinessVerificationService(configService as never);
+const createService = (key = 'key+/=') => {
+  const configService = { getOrThrow: jest.fn().mockReturnValue(key) };
+  return {
+    service: new BusinessVerificationService(configService as never),
+    configService,
+  };
 };
 
 const ntsReply = (item: Record<string, string> | undefined, ok = true) =>
@@ -27,7 +30,7 @@ describe('BusinessVerificationService', () => {
       tax_type: '부가가치세 일반과세자',
     });
 
-    const result = await createService().getStatus('123-45-67890');
+    const result = await createService().service.getStatus('123-45-67890');
 
     expect(result).toEqual({
       businessNumber: '1234567890',
@@ -40,13 +43,26 @@ describe('BusinessVerificationService', () => {
     expect(JSON.parse(init.body as string)).toEqual({ b_no: ['1234567890'] });
   });
 
+  it('공공데이터포털 공용 키(DATA_GO_KR_SERVICE_KEY)를 쓰고, Encoding 키도 두 번 인코딩하지 않는다', async () => {
+    const fetchSpy = ntsReply({ b_no: '1234567890', b_stt_cd: '01' });
+    const { service, configService } = createService('key%2B%2F%3D');
+
+    await service.getStatus('1234567890');
+
+    expect(configService.getOrThrow).toHaveBeenCalledWith(
+      'DATA_GO_KR_SERVICE_KEY',
+    );
+    const [url] = fetchSpy.mock.calls[0] as [string, RequestInit];
+    expect(url).toContain('serviceKey=key%2B%2F%3D&');
+  });
+
   it.each([
     ['02', 'suspended'],
     ['03', 'closed'],
     ['', 'unregistered'],
   ])('상태코드 %p 는 %s 로 보고 가입을 거절한다', async (code, status) => {
     ntsReply({ b_no: '1234567890', b_stt_cd: code, tax_type: '' });
-    const service = createService();
+    const { service } = createService();
 
     await expect(service.getStatus('1234567890')).resolves.toMatchObject({
       status,
@@ -60,14 +76,14 @@ describe('BusinessVerificationService', () => {
   it('10자리가 아니면 국세청에 묻지 않고 400', async () => {
     const fetchSpy = jest.spyOn(global, 'fetch');
 
-    await expect(createService().getStatus('12345')).rejects.toBeInstanceOf(
-      BadRequestException,
-    );
+    await expect(
+      createService().service.getStatus('12345'),
+    ).rejects.toBeInstanceOf(BadRequestException);
     expect(fetchSpy).not.toHaveBeenCalled();
   });
 
   it('국세청 HTTP 오류·네트워크 오류·빈 응답은 503 (확인 없이 통과시키지 않음)', async () => {
-    const service = createService();
+    const { service } = createService();
 
     ntsReply(undefined, false);
     await expect(service.assertActive('1234567890')).rejects.toBeInstanceOf(
