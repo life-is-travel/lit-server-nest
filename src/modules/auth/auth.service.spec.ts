@@ -191,6 +191,8 @@ const createAuthService = () => {
     getStatus: jest.fn(),
   };
 
+  const ownerAlertService = { notify: jest.fn() };
+
   const service = new AuthService(
     prisma as never,
     emailVerificationService as never,
@@ -198,6 +200,7 @@ const createAuthService = () => {
     passwordService,
     tokenService as never,
     businessVerificationService as never,
+    ownerAlertService as never,
   );
 
   return {
@@ -208,6 +211,7 @@ const createAuthService = () => {
     tokenService,
     emailVerificationService,
     businessVerificationService,
+    ownerAlertService,
   };
 };
 
@@ -396,6 +400,24 @@ describe('AuthService', () => {
       expect(result.user_info.email).toBe('new@example.com');
     });
 
+    it('가입이 끝나면 운영팀에 신규 점주 알림을 보낸다', async () => {
+      const { service, prisma, ownerAlertService } = createAuthService();
+      prisma.owners.findUnique.mockResolvedValue(null);
+
+      await service.register({
+        email: 'New@Example.com',
+        password: 'password123',
+        businessName: '새 매장',
+        businessNumber: '1234567890',
+      });
+
+      expect(ownerAlertService.notify).toHaveBeenCalledWith({
+        kind: 'registered',
+        ownerEmail: 'new@example.com',
+        store: expect.objectContaining({ business_name: '새 매장' }),
+      });
+    });
+
     it('이미 있는 점주 이메일이면 거절한다', async () => {
       const { service, prisma, tx } = createAuthService();
       prisma.owners.findUnique.mockResolvedValue({ id: 'owner_1' });
@@ -428,8 +450,13 @@ describe('AuthService', () => {
     });
 
     it('국세청이 계속사업자가 아니라고 하거나 응답하지 않으면 점주를 만들지 않는다', async () => {
-      const { service, prisma, tx, businessVerificationService } =
-        createAuthService();
+      const {
+        service,
+        prisma,
+        tx,
+        businessVerificationService,
+        ownerAlertService,
+      } = createAuthService();
       prisma.owners.findUnique.mockResolvedValue(null);
       businessVerificationService.assertActive.mockRejectedValue(
         new ServiceUnavailableException(),
@@ -443,6 +470,7 @@ describe('AuthService', () => {
           businessNumber: '1234567890',
         }),
       ).rejects.toBeInstanceOf(ServiceUnavailableException);
+      expect(ownerAlertService.notify).not.toHaveBeenCalled();
       expect(businessVerificationService.assertActive).toHaveBeenCalledWith(
         '1234567890',
       );
@@ -493,7 +521,7 @@ describe('AuthService', () => {
     });
 
     it('매장을 추가하면 같은 점주 아래 이메일 없이 만들고 그 매장 토큰을 준다', async () => {
-      const { service, prisma, tx } = createAuthService();
+      const { service, prisma, tx, ownerAlertService } = createAuthService();
       prisma.stores.findUnique.mockImplementation(
         (args: { where: { business_number?: string } }) =>
           Promise.resolve(args.where.business_number ? null : ownedStore()),
@@ -516,6 +544,11 @@ describe('AuthService', () => {
       expect(tx.store_settings.create).toHaveBeenCalled();
       expect(result.user_info.businessName).toBe('슬로우버터');
       expect(result.user_info.email).toBe('owner@example.com');
+      expect(ownerAlertService.notify).toHaveBeenCalledWith({
+        kind: 'store_added',
+        ownerEmail: 'owner@example.com',
+        store: expect.objectContaining({ business_name: '슬로우버터' }),
+      });
     });
 
     it('목록은 같은 점주의 열린 매장을 만든 순서로 준다', async () => {
@@ -598,17 +631,23 @@ describe('AuthService', () => {
 
   describe('withdraw (점주 계정 탈퇴)', () => {
     it('점주의 모든 열린 매장을 익명화·폐점하고 점주를 익명화한다', async () => {
-      const { service, prisma, tx, passwordService } = createAuthService();
+      const { service, prisma, tx, passwordService, ownerAlertService } =
+        createAuthService();
       prisma.stores.findUnique.mockResolvedValue(ownedStore());
       passwordService.compare.mockResolvedValue(true);
       tx.stores.findMany.mockResolvedValue([
-        { id: 'store_1' },
-        { id: 'store_2' },
+        { id: 'store_1', business_name: '버터베이커리' },
+        { id: 'store_2', business_name: '슬로우버터' },
       ]);
 
       await expect(
         service.withdraw('store_1', { password: 'pw' }),
       ).resolves.toEqual({ message: '회원탈퇴가 완료되었습니다.' });
+      expect(ownerAlertService.notify).toHaveBeenCalledWith({
+        kind: 'withdrawn',
+        ownerEmail: 'owner@example.com',
+        storeNames: ['버터베이커리', '슬로우버터'],
+      });
 
       expect(tx.reservations.count).toHaveBeenCalledWith({
         where: {
@@ -700,8 +739,14 @@ describe('AuthService', () => {
 
   describe('closeStore (매장 하나 폐점)', () => {
     it('토큰의 매장만 익명화·폐점하고 남은 최근 매장 세션을 준다', async () => {
-      const { service, prisma, tx, passwordService, tokenService } =
-        createAuthService();
+      const {
+        service,
+        prisma,
+        tx,
+        passwordService,
+        tokenService,
+        ownerAlertService,
+      } = createAuthService();
       prisma.stores.findUnique.mockResolvedValue(ownedStore());
       passwordService.compare.mockResolvedValue(true);
       tx.stores.count.mockResolvedValue(2);
@@ -709,9 +754,16 @@ describe('AuthService', () => {
         createStore({ id: 'store_2', business_name: '슬로우버터' }),
       );
 
+      tx.stores.findUnique.mockResolvedValue({ business_name: '버터베이커리' });
+
       const result = await service.closeStore('store_1', { password: 'pw' });
 
       expect(result.user_info.storeId).toBe('store_2');
+      expect(ownerAlertService.notify).toHaveBeenCalledWith({
+        kind: 'store_closed',
+        ownerEmail: 'owner@example.com',
+        storeName: '버터베이커리',
+      });
       expect(tokenService.generateAccessToken).toHaveBeenCalledWith(
         'store_2',
         'owner@example.com',
