@@ -31,6 +31,7 @@ import { EmailVerificationService } from './services/email-verification.service'
 import { MailService } from './services/mail.service';
 import { PasswordService } from './services/password.service';
 import { TokenService } from './services/token.service';
+import { OwnerAlertService } from './services/owner-alert.service';
 import {
   BusinessVerificationService,
   normalizeBusinessNumber,
@@ -91,6 +92,7 @@ export class AuthService {
     private readonly passwordService: PasswordService,
     private readonly tokenService: TokenService,
     private readonly businessVerificationService: BusinessVerificationService,
+    private readonly ownerAlertService: OwnerAlertService,
   ) {}
 
   /** 가입 전 사업자 상태 조회 — 앱이 국세청을 직접 부르지 않도록 서버가 대신 묻는다. */
@@ -150,6 +152,12 @@ export class AuthService {
       });
       // 첫 매장은 기존 매장들처럼 stores.email에 점주 이메일을 남긴다(관리자 화면 호환).
       return this.createStoreInTx(tx, ownerId, dto, email);
+    });
+
+    this.ownerAlertService.notify({
+      kind: 'registered',
+      ownerEmail: email,
+      store: createdStore,
     });
 
     return this.issueOwnerSession({ id: ownerId, email }, createdStore);
@@ -272,6 +280,12 @@ export class AuthService {
       this.createStoreInTx(tx, owner.id, dto, null),
     );
 
+    this.ownerAlertService.notify({
+      kind: 'store_added',
+      ownerEmail: owner.email,
+      store: createdStore,
+    });
+
     return this.issueOwnerSession(owner, createdStore);
   }
 
@@ -313,12 +327,16 @@ export class AuthService {
     // 로그인할 수 없는 무작위 해시. 원래 비밀번호 해시는 보존하지 않는다.
     const unusablePasswordHash = await this.passwordService.hash(randomUUID());
 
+    // 폐점하면 매장명이 익명화되므로 알림용 이름은 그 전에 읽어 둔다.
+    let closedStoreNames: string[] = [];
+
     await this.prisma.$transaction(async (tx) => {
       const openStores = await tx.stores.findMany({
         where: { owner_id: owner.id, closed_at: null },
-        select: { id: true },
+        select: { id: true, business_name: true },
       });
       const storeIds = openStores.map((store) => store.id);
+      closedStoreNames = openStores.map((store) => store.business_name);
 
       // 예약 생성과의 경쟁을 막기 위해 검사도 트랜잭션 안에서 한다.
       await this.assertNoActiveReservations(tx, storeIds);
@@ -343,6 +361,12 @@ export class AuthService {
       });
     });
 
+    this.ownerAlertService.notify({
+      kind: 'withdrawn',
+      ownerEmail: owner.email,
+      storeNames: closedStoreNames,
+    });
+
     return {
       message: '회원탈퇴가 완료되었습니다.',
     };
@@ -360,6 +384,7 @@ export class AuthService {
     await this.assertOwnerPassword(owner, dto.password);
 
     const unusablePasswordHash = await this.passwordService.hash(randomUUID());
+    let closedStoreName = storeId;
 
     await this.prisma.$transaction(async (tx) => {
       const openStoreCount = await tx.stores.count({
@@ -375,7 +400,18 @@ export class AuthService {
       }
 
       await this.assertNoActiveReservations(tx, [storeId]);
+      const closing = await tx.stores.findUnique({
+        where: { id: storeId },
+        select: { business_name: true },
+      });
+      closedStoreName = closing?.business_name ?? storeId;
       await this.closeStoreInTx(tx, storeId, unusablePasswordHash);
+    });
+
+    this.ownerAlertService.notify({
+      kind: 'store_closed',
+      ownerEmail: owner.email,
+      storeName: closedStoreName,
     });
 
     const nextStore = await this.findMostRecentOpenStore(owner.id);

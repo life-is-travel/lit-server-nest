@@ -12,6 +12,7 @@ import { MailService } from './services/mail.service';
 import { PasswordService } from './services/password.service';
 import { TokenService } from './services/token.service';
 import { BusinessVerificationService } from './services/business-verification.service';
+import { OwnerAlertService } from './services/owner-alert.service';
 
 @Module({
   imports: [JwtModule.register({}), authThrottlerModule],
@@ -22,6 +23,7 @@ import { BusinessVerificationService } from './services/business-verification.se
     BusinessVerificationService,
     EmailVerificationService,
     MailService,
+    OwnerAlertService,
     PasswordService,
     TokenService,
     StoreAuthGuard,
