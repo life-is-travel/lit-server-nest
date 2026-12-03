@@ -47,8 +47,12 @@ export class AuthController {
     return this.authService.sendEmailVerification(dto);
   }
 
+  // 비밀번호를 받는 곳이 아니라 기본 한도(15분 5회)를 쓰면 안 된다 — 번호를 한 번 틀리고
+  // 재전송해 다시 넣으면 바로 15분 잠긴다. 대입 공격은 코드마다 5회 시도 제한(EMAIL_VERIFICATION_MAX_ATTEMPTS)과
+  // 재발송 1분 1회가 막으므로, 여기는 연타만 막는다.
   @Post('email/verify-code')
   @HttpCode(HttpStatus.OK)
+  @Throttle({ default: { limit: 10, ttl: 60_000 } })
   @ApiOperation({ summary: '매장 이메일 인증 코드를 검증합니다.' })
   @ApiOkResponse()
   verifyEmailCode(@Body() dto: VerifyEmailCodeDto) {

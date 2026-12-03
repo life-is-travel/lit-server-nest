@@ -31,6 +31,7 @@ describe('AuthController 요청 횟수 제한', () => {
           useValue: {
             refresh: jest.fn().mockResolvedValue({ token: 'access' }),
             login: jest.fn().mockResolvedValue({ token: 'access' }),
+            verifyEmailCode: jest.fn().mockResolvedValue({ verified: true }),
           },
         },
       ],
@@ -68,6 +69,18 @@ describe('AuthController 요청 횟수 제한', () => {
       .post('/api/auth/login')
       .send({ email: 'owner@example.com', password: 'x' })
       .expect(429);
+  });
+
+  it('이메일 인증번호 확인은 로그인 한도(15분 5회)에 묶이지 않고 분당 10번까지 받는다', async () => {
+    const verify = () =>
+      request(app.getHttpServer())
+        .post('/api/auth/email/verify-code')
+        .send({ email: 'owner@example.com', code: '123456' });
+
+    for (let i = 0; i < 10; i += 1) {
+      await verify().expect(200);
+    }
+    await verify().expect(429);
   });
 
   it('IP가 다른 손님끼리는 한도를 같이 쓰지 않는다', async () => {
