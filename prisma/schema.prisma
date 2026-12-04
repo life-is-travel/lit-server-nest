@@ -787,6 +787,7 @@ model stores {
   store_status              store_status[]
   store_staff               store_staff[]
   store_push_devices        store_push_devices[]
+  store_translations        store_translations[]
   owners                    owners?                    @relation(fields: [owner_id], references: [id], onUpdate: NoAction, map: "stores_owner_fk")
 
   @@index([owner_id], map: "idx_stores_owner_id")
@@ -1049,4 +1050,28 @@ enum store_staff_status {
 enum store_push_devices_platform {
   ios
   android
+}
+
+/// 매장 정보 번역(F-028). 자동 번역은 원문이 바뀌면 다시 만들고, 수동(manual) 번역은 자동이 덮어쓰지 않는다
+model store_translations {
+  id          Int                       @id @default(autoincrement())
+  store_id    String                    @db.VarChar(255)
+  /// 번역한 stores 컬럼 이름: business_name · description · address
+  field       String                    @db.VarChar(32)
+  /// en · ja · zh(간체)
+  locale      String                    @db.VarChar(8)
+  text        String                    @db.Text
+  /// 번역할 때의 원문 sha256. 원문이 바뀌면 자동 번역을 다시 만든다
+  source_hash String                    @db.Char(64)
+  source      store_translations_source @default(auto)
+  created_at  DateTime                  @default(now()) @db.DateTime(0)
+  updated_at  DateTime                  @default(now()) @db.DateTime(0)
+  stores      stores                    @relation(fields: [store_id], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "store_translations_store_fk")
+
+  @@unique([store_id, field, locale], map: "uniq_store_translation")
+}
+
+enum store_translations_source {
+  auto
+  manual
 }

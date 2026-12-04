@@ -71,6 +71,30 @@ export class CustomerStoreResponseDto {
     description: '취소/거절을 제외한 매장 예약 수',
   })
   reservationCount!: number;
+
+  @ApiProperty({
+    type: Object,
+    description:
+      '매장 정보 번역(F-028). { en?: { businessName?, description?, address? }, ja?: …, zh?: … } — 없는 언어·필드는 한국어 원문을 쓴다',
+    example: {
+      en: {
+        businessName: 'Butter Bakery',
+        address: '123 Yanghwa-ro, Mapo-gu, Seoul',
+      },
+    },
+  })
+  translations!: Record<string, StoreTranslationTextDto>;
+}
+
+export class StoreTranslationTextDto {
+  @ApiPropertyOptional()
+  businessName?: string;
+
+  @ApiPropertyOptional()
+  description?: string;
+
+  @ApiPropertyOptional()
+  address?: string;
 }
 
 export class CustomerStoreListResponseDto {

@@ -114,6 +114,7 @@ const createCustomerStoreRecord = () => ({
     created_at: new Date('2026-01-01T00:00:00.000Z'),
     updated_at: new Date('2026-01-01T00:00:00.000Z'),
   },
+  store_translations: [],
   _count: {
     reservations: 12,
   },

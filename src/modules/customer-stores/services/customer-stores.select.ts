@@ -14,6 +14,9 @@ const CUSTOMER_STORE_BASE_SELECT = {
   business_type: true,
   store_operating_hours: true,
   store_settings: true,
+  store_translations: {
+    select: { field: true, locale: true, text: true },
+  },
   _count: {
     select: {
       reservations: {

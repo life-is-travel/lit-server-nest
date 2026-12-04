@@ -16,10 +16,32 @@ const baseRecord = {
   store_operating_hours: null,
   store_settings: null,
   reviews: [],
+  store_translations: [],
   _count: { reservations: 0 },
 } as unknown as CustomerStoreDetailRecord;
 
 describe('toCustomerStoreResponse', () => {
+  it('번역 행을 언어별 translations로 묶는다(F-028)', () => {
+    const record = {
+      ...baseRecord,
+      store_translations: [
+        { field: 'business_name', locale: 'en', text: 'Test Hair Salon' },
+        { field: 'address', locale: 'en', text: 'Somewhere, Seoul' },
+        { field: 'business_name', locale: 'ja', text: 'テスト美容室' },
+        { field: 'unknown', locale: 'en', text: 'ignored' },
+      ],
+    };
+
+    expect(toCustomerStoreResponse(record).translations).toEqual({
+      en: { businessName: 'Test Hair Salon', address: 'Somewhere, Seoul' },
+      ja: { businessName: 'テスト美容室' },
+    });
+  });
+
+  it('번역이 없으면 빈 객체다', () => {
+    expect(toCustomerStoreResponse(baseRecord).translations).toEqual({});
+  });
+
   it('businessType을 응답에 포함한다', () => {
     const result = toCustomerStoreResponse(baseRecord);
     expect(result.businessType).toBe('BEAUTY_SALON');
