@@ -112,40 +112,45 @@ export class StoreTranslationService {
         : {};
 
     const now = new Date();
-    await this.prisma.$transaction([
-      ...(plan.clear.length > 0
-        ? [
-            this.prisma.store_translations.deleteMany({
-              where: {
-                store_id: store.id,
-                field: { in: plan.clear },
-                source: 'auto',
-              },
-            }),
-          ]
-        : []),
-      ...plan.translate.flatMap(({ field, hash, locales }) =>
-        locales.map((locale) => {
-          const text = result[field]?.[locale];
-          if (!text) {
-            throw new Error(`번역 결과에 ${field}.${locale}가 없음`);
-          }
-          return this.prisma.store_translations.upsert({
+    const upserts = plan.translate.flatMap(({ field, hash, locales }) =>
+      locales.map((locale) => {
+        const text = result[field]?.[locale];
+        if (!text) {
+          throw new Error(`번역 결과에 ${field}.${locale}가 없음`);
+        }
+        return {
+          where: {
+            store_id_field_locale: { store_id: store.id, field, locale },
+          },
+          create: {
+            store_id: store.id,
+            field,
+            locale,
+            text,
+            source_hash: hash,
+            source: 'auto' as const,
+          },
+          update: { text, source_hash: hash, updated_at: now },
+        };
+      }),
+    );
+
+    await this.prisma.$transaction(
+      async (tx) => {
+        if (plan.clear.length > 0) {
+          await tx.store_translations.deleteMany({
             where: {
-              store_id_field_locale: { store_id: store.id, field, locale },
-            },
-            create: {
               store_id: store.id,
-              field,
-              locale,
-              text,
-              source_hash: hash,
+              field: { in: plan.clear },
               source: 'auto',
             },
-            update: { text, source_hash: hash, updated_at: now },
           });
-        }),
-      ),
-    ]);
+        }
+        for (const upsert of upserts) {
+          await tx.store_translations.upsert(upsert);
+        }
+      },
+      { timeout: 15_000 },
+    );
   }
 }
