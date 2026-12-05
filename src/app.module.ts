@@ -25,6 +25,7 @@ import { NotificationsModule } from './modules/notifications/notifications.modul
 import { UploadsModule } from './modules/uploads/uploads.module';
 import { OwnerActionsModule } from './modules/owner-actions/owner-actions.module';
 import { ReviewsModule } from './modules/reviews/reviews.module';
+import { StoreTranslationsModule } from './modules/store-translations/store-translations.module';
 
 @Module({
   imports: [
@@ -62,6 +63,7 @@ import { ReviewsModule } from './modules/reviews/reviews.module';
     NotificationsModule,
     UploadsModule,
     OwnerActionsModule,
+    StoreTranslationsModule,
     ReviewsModule,
     PublicHolidaysModule,
   ],

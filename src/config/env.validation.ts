@@ -80,4 +80,7 @@ export const envValidationSchema = Joi.object({
 
   // 매장 앱 푸시(FCM) 서비스 계정 JSON의 base64. 미설정 시 푸시 채널 스킵.
   FIREBASE_SERVICE_ACCOUNT_BASE64: Joi.string().allow('').optional(),
+  // 매장 정보 자동 번역(F-028). 없으면 번역만 건너뛴다.
+  ANTHROPIC_API_KEY: Joi.string().allow('').optional(),
+  STORE_TRANSLATION_MODEL: Joi.string().allow('').optional(),
 });

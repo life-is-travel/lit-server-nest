@@ -86,6 +86,7 @@ MoSCoW 우선순위는 제품 핵심성을 기준으로 한 분류다.
 | F-025 | 매장 앱 푸시 알림(새 예약·취소) | `api/store/push-devices` | Must | 구현완료 |
 | F-026 | 점주 계정 1개로 여러 매장(다매장)·매장 폐점 | `api/auth/login`, `api/auth/stores*`, `api/auth/store-closure` | Must | 구현완료 |
 | F-027 | 테스트 매장(내부 테스트·앱 심사용) 고객 목록 제외 | `api/customer/stores` | Must | 구현완료 |
+| F-028 | 매장 정보 자동 번역(영·일·중) | `api/customer/stores`, 서버 스케줄러 | Must | 구현완료 |
 
 ---
 
@@ -475,6 +476,16 @@ MoSCoW 우선순위는 제품 핵심성을 기준으로 한 분류다.
 - ✅ `stores.is_test`(기본 0)가 1인 매장은 고객 매장 목록·검색(`GET /api/customer/stores`)에 나오지 않는다.
 - ✅ 테스트 매장도 id·slug로 상세 조회와 예약 생성이 된다(링크를 아는 사람만 접근). 점주 앱 로그인·푸시 등 점주 기능은 일반 매장과 같다.
 - ✅ 테스트 매장 지정·해제는 운영 SQL로 한다(`UPDATE stores SET is_test = 1 WHERE id = ?`). 관리자 화면은 아직 없다.
+
+---
+### F-028 매장 정보 자동 번역 (`store_translations`)
+**유저 스토리**: 외국인 손님으로서 새로 입점한 매장도 매장명·소개·주소를 내 언어로 바로 보고 싶다. 운영팀으로서 매장마다 손으로 번역하지 않아도 되게 한다.
+
+- ✅ 서버가 1분마다 영업 중(폐점·테스트 매장 제외) 매장의 `business_name`·`description`·`address`를 영어(en)·일본어(ja)·중국어 간체(zh)로 번역해 `store_translations`에 저장한다. 가입·매장 추가·정보 수정 뒤 보통 1~2분 안에 번역이 생긴다.
+- ✅ 원문의 sha256(`source_hash`)을 함께 저장하고, 원문이 바뀐 필드만 다시 번역한다. 원문이 그대로면 Claude API를 부르지 않는다. 원문이 비면 그 필드의 자동 번역을 지운다.
+- ✅ `source = 'manual'`인 번역(사람이 고친 것)은 원문이 바뀌어도 자동 번역이 덮어쓰거나 지우지 않는다.
+- ✅ 번역은 Claude API(`ANTHROPIC_API_KEY`, 모델 `STORE_TRANSLATION_MODEL` 기본 `claude-opus-5-5`)로 한다. 키가 없으면 번역만 건너뛰고 다른 기능은 그대로 동작한다. 한 번에 최대 3개 매장을 번역하고, 실패한 매장은 1시간 뒤 다시 시도한다. 호출마다 토큰 사용량과 추정 비용을 로그에 남긴다.
+- ✅ 고객 매장 목록·상세(`GET /api/customer/stores`, `/:storeId`) 응답에 `translations: { en?: { businessName?, description?, address? }, ja?: …, zh?: … }`가 붙는다. 번역이 없는 언어·필드는 빠지며, 화면은 번역이 없으면 한국어 원문을 쓴다.
 
 ---
 

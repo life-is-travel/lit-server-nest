@@ -1,7 +1,10 @@
 import { Prisma } from '@prisma/client';
 import { maskReviewAuthorDisplay } from '../../../common/transformers/mask-contact.util';
 import { resolveOwnerPhone } from '../../../common/transformers/resolve-owner-phone.util';
-import { CustomerStoreResponseDto } from '../dto/customer-store.dto';
+import {
+  CustomerStoreResponseDto,
+  StoreTranslationTextDto,
+} from '../dto/customer-store.dto';
 import {
   CustomerStoreDetailRecord,
   CustomerStoreListRecord,
@@ -32,7 +35,27 @@ export const toCustomerStoreResponse = (
     ? (camelize(store.store_settings) as Record<string, unknown>)
     : null,
   reservationCount: store._count.reservations,
+  translations: groupTranslations(store.store_translations),
 });
+
+const TRANSLATION_KEYS: Record<string, keyof StoreTranslationTextDto> = {
+  business_name: 'businessName',
+  description: 'description',
+  address: 'address',
+};
+
+/** store_translations 행을 { en: { businessName, ... }, ja: ..., zh: ... }로 묶는다(F-028). */
+const groupTranslations = (
+  rows: CustomerStoreRecord['store_translations'],
+): Record<string, StoreTranslationTextDto> => {
+  const grouped: Record<string, StoreTranslationTextDto> = {};
+  for (const row of rows) {
+    const key = TRANSLATION_KEYS[row.field];
+    if (!key) continue;
+    (grouped[row.locale] ??= {})[key] = row.text;
+  }
+  return grouped;
+};
 
 const mapReviewForPublic = (review: ReviewRecord): Record<string, unknown> => {
   const mapped = camelize(review) as Record<string, unknown>;
