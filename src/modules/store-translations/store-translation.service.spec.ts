@@ -51,22 +51,26 @@ const setup = (
   stores: ReturnType<typeof makeStore>[],
   translator: StoreTranslator,
 ) => {
+  const tx = {
+    store_translations: {
+      upsert: jest.fn().mockResolvedValue(undefined),
+      deleteMany: jest.fn().mockResolvedValue({ count: 0 }),
+    },
+  };
   const prisma = {
     stores: { findMany: jest.fn().mockResolvedValue(stores) },
-    store_translations: {
-      upsert: jest.fn((args: unknown) => ({ op: 'upsert', args })),
-      deleteMany: jest.fn((args: unknown) => ({ op: 'deleteMany', args })),
-    },
-    $transaction: jest.fn().mockResolvedValue([]),
+    $transaction: jest.fn((callback: (client: typeof tx) => Promise<void>) =>
+      callback(tx),
+    ),
   };
   const service = new StoreTranslationService(prisma as never, translator);
-  return { service, prisma };
+  return { service, prisma, tx };
 };
 
 describe('StoreTranslationService', () => {
   it('폐점·테스트 매장을 빼고 조회해 빠진 번역을 저장한다', async () => {
-    const { translator, calls } = fakeTranslator();
-    const { service, prisma } = setup([makeStore('s1')], translator);
+    const { translator, calls, translate } = fakeTranslator();
+    const { service, prisma, tx } = setup([makeStore('s1')], translator);
 
     const result = await service.translatePending();
 
@@ -78,9 +82,16 @@ describe('StoreTranslationService', () => {
       'business_name',
       'address',
     ]);
+    expect(prisma.$transaction).toHaveBeenCalledTimes(1);
+    expect(prisma.$transaction).toHaveBeenCalledWith(expect.any(Function), {
+      timeout: 15_000,
+    });
+    expect(translate.mock.invocationCallOrder[0]).toBeLessThan(
+      prisma.$transaction.mock.invocationCallOrder[0],
+    );
     // 2필드 × 3언어
-    expect(prisma.store_translations.upsert).toHaveBeenCalledTimes(6);
-    expect(prisma.store_translations.upsert).toHaveBeenCalledWith({
+    expect(tx.store_translations.upsert).toHaveBeenCalledTimes(6);
+    expect(tx.store_translations.upsert).toHaveBeenCalledWith({
       where: {
         store_id_field_locale: {
           store_id: 's1',
