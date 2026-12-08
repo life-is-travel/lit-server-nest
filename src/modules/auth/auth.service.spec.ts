@@ -192,6 +192,7 @@ const createAuthService = () => {
   };
 
   const ownerAlertService = { notify: jest.fn() };
+  const landingRebuildService = { request: jest.fn() };
 
   const service = new AuthService(
     prisma as never,
@@ -201,6 +202,7 @@ const createAuthService = () => {
     tokenService as never,
     businessVerificationService as never,
     ownerAlertService as never,
+    landingRebuildService as never,
   );
 
   return {
@@ -212,6 +214,7 @@ const createAuthService = () => {
     emailVerificationService,
     businessVerificationService,
     ownerAlertService,
+    landingRebuildService,
   };
 };
 
@@ -631,8 +634,14 @@ describe('AuthService', () => {
 
   describe('withdraw (점주 계정 탈퇴)', () => {
     it('점주의 모든 열린 매장을 익명화·폐점하고 점주를 익명화한다', async () => {
-      const { service, prisma, tx, passwordService, ownerAlertService } =
-        createAuthService();
+      const {
+        service,
+        prisma,
+        tx,
+        passwordService,
+        ownerAlertService,
+        landingRebuildService,
+      } = createAuthService();
       prisma.stores.findUnique.mockResolvedValue(ownedStore());
       passwordService.compare.mockResolvedValue(true);
       tx.stores.findMany.mockResolvedValue([
@@ -648,6 +657,7 @@ describe('AuthService', () => {
         ownerEmail: 'owner@example.com',
         storeNames: ['버터베이커리', '슬로우버터'],
       });
+      expect(landingRebuildService.request).toHaveBeenCalledWith('withdrawn');
 
       expect(tx.reservations.count).toHaveBeenCalledWith({
         where: {
@@ -746,6 +756,7 @@ describe('AuthService', () => {
         passwordService,
         tokenService,
         ownerAlertService,
+        landingRebuildService,
       } = createAuthService();
       prisma.stores.findUnique.mockResolvedValue(ownedStore());
       passwordService.compare.mockResolvedValue(true);
@@ -764,6 +775,9 @@ describe('AuthService', () => {
         ownerEmail: 'owner@example.com',
         storeName: '버터베이커리',
       });
+      expect(landingRebuildService.request).toHaveBeenCalledWith(
+        'store_closed',
+      );
       expect(tokenService.generateAccessToken).toHaveBeenCalledWith(
         'store_2',
         'owner@example.com',

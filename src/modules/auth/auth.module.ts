@@ -13,6 +13,7 @@ import { PasswordService } from './services/password.service';
 import { TokenService } from './services/token.service';
 import { BusinessVerificationService } from './services/business-verification.service';
 import { OwnerAlertService } from './services/owner-alert.service';
+import { LandingRebuildService } from './services/landing-rebuild.service';
 
 @Module({
   imports: [JwtModule.register({}), authThrottlerModule],
@@ -22,6 +23,7 @@ import { OwnerAlertService } from './services/owner-alert.service';
     AuthThrottlerGuard,
     BusinessVerificationService,
     EmailVerificationService,
+    LandingRebuildService,
     MailService,
     OwnerAlertService,
     PasswordService,
