@@ -83,4 +83,6 @@ export const envValidationSchema = Joi.object({
   // 매장 정보 자동 번역(F-028). 없으면 번역만 건너뛴다.
   ANTHROPIC_API_KEY: Joi.string().allow('').optional(),
   STORE_TRANSLATION_MODEL: Joi.string().allow('').optional(),
+  // 매장 폐점 시 랜딩 재빌드(Vercel Deploy Hook). 없으면 건너뛴다.
+  LANDING_DEPLOY_HOOK_URL: Joi.string().allow('').optional(),
 });

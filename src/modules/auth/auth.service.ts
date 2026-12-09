@@ -32,6 +32,7 @@ import { MailService } from './services/mail.service';
 import { PasswordService } from './services/password.service';
 import { TokenService } from './services/token.service';
 import { OwnerAlertService } from './services/owner-alert.service';
+import { LandingRebuildService } from './services/landing-rebuild.service';
 import {
   BusinessVerificationService,
   normalizeBusinessNumber,
@@ -93,6 +94,7 @@ export class AuthService {
     private readonly tokenService: TokenService,
     private readonly businessVerificationService: BusinessVerificationService,
     private readonly ownerAlertService: OwnerAlertService,
+    private readonly landingRebuildService: LandingRebuildService,
   ) {}
 
   /** 가입 전 사업자 상태 조회 — 앱이 국세청을 직접 부르지 않도록 서버가 대신 묻는다. */
@@ -366,6 +368,8 @@ export class AuthService {
       ownerEmail: owner.email,
       storeNames: closedStoreNames,
     });
+    // 폐점 매장을 랜딩 정적 페이지·가이드 목록에서도 빼도록 재빌드
+    this.landingRebuildService.request('withdrawn');
 
     return {
       message: '회원탈퇴가 완료되었습니다.',
@@ -413,6 +417,7 @@ export class AuthService {
       ownerEmail: owner.email,
       storeName: closedStoreName,
     });
+    this.landingRebuildService.request('store_closed');
 
     const nextStore = await this.findMostRecentOpenStore(owner.id);
     if (!nextStore) {
