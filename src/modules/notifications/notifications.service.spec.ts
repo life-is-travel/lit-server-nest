@@ -3,6 +3,7 @@ import { ConfigService } from '@nestjs/config';
 import {
   CancelNotificationData,
   CreateNotificationData,
+  isReviewMessageHourKst,
   NotificationsService,
 } from './notifications.service';
 
@@ -86,6 +87,7 @@ const checkoutData = {
   customerEmail: null as string | null,
   locale: 'ko',
   reviewPath: 'www.lifeistravel.io/review/res_abc?token=tok',
+  source: 'owner_checkout' as const,
 };
 
 describe('NotificationsService', () => {
@@ -440,6 +442,95 @@ describe('NotificationsService', () => {
     });
   });
 
+  describe('sendCheckoutNotification (auto_complete)', () => {
+    const solapiEnv = {
+      SOLAPI_API_KEY: 'k',
+      SOLAPI_API_SECRET: 's',
+      SOLAPI_KAKAO_PF_ID: 'pf',
+      SOLAPI_KAKAO_CHECKOUT_TEMPLATE_ID: 'checkout_tmpl',
+      SOLAPI_SENDER_PHONE: '0212345678',
+    };
+    const autoData = { ...checkoutData, source: 'auto_complete' as const };
+    // 2026-12-10 05:00Z = 14:00 KST (낮), 2026-12-10 19:00Z = 04:00 KST (새벽)
+    const atKst = (iso: string) => {
+      jest.useFakeTimers({ doNotFake: ['setImmediate', 'nextTick'] });
+      jest.setSystemTime(new Date(iso));
+    };
+    afterEach(() => jest.useRealTimers());
+
+    it('sends the neutral email to a foreign guest even at night', async () => {
+      atKst('2026-12-10T19:00:00.000Z');
+      const { service, mailService } = createService(solapiEnv);
+
+      await service.sendCheckoutNotification({
+        ...autoData,
+        customerPhone: 'guest@example.com',
+        customerEmail: 'guest@example.com',
+        locale: 'en',
+      });
+
+      expect(mailService.sendReviewRequestEmail).toHaveBeenCalledWith(
+        'guest@example.com',
+        expect.objectContaining({ variant: 'neutral' }),
+      );
+      expect(solapiSendMock).not.toHaveBeenCalled();
+    });
+
+    it('sends a neutral LMS (not the pickup alimtalk) to a Korean phone during the day', async () => {
+      atKst('2026-12-10T05:00:00.000Z');
+      const { service } = createService(solapiEnv);
+
+      await service.sendCheckoutNotification(autoData);
+
+      expect(solapiSendMock).toHaveBeenCalledTimes(1);
+      const sent = (
+        solapiSendMock.mock.calls as Array<[{ text: string }]>
+      )[0][0];
+      expect(sent).not.toHaveProperty('kakaoOptions');
+      expect(sent).toMatchObject({ type: 'LMS', to: '01012345678' });
+      expect(sent.text).not.toContain('찾아가신');
+      expect(sent.text).toContain(
+        'https://www.lifeistravel.io/review/res_abc?token=tok',
+      );
+    });
+
+    it('skips phone channels outside 09-21 KST', async () => {
+      atKst('2026-12-10T19:00:00.000Z');
+      const { service, mailService } = createService(solapiEnv);
+
+      await service.sendCheckoutNotification(autoData);
+
+      expect(solapiSendMock).not.toHaveBeenCalled();
+      expect(mailService.sendReviewRequestEmail).not.toHaveBeenCalled();
+    });
+
+    it('keeps the owner-checkout email on the pickup-confirmed copy', async () => {
+      const { service, mailService } = createService({});
+
+      await service.sendCheckoutNotification({
+        ...checkoutData,
+        customerPhone: 'guest@example.com',
+        customerEmail: 'guest@example.com',
+      });
+
+      expect(mailService.sendReviewRequestEmail).toHaveBeenCalledWith(
+        'guest@example.com',
+        expect.objectContaining({ variant: 'pickup_confirmed' }),
+      );
+    });
+  });
+
+  describe('isReviewMessageHourKst', () => {
+    it.each([
+      ['2026-12-10T00:00:00.000Z', true], // 09:00 KST
+      ['2026-12-10T11:59:00.000Z', true], // 20:59 KST
+      ['2026-12-10T12:00:00.000Z', false], // 21:00 KST
+      ['2026-12-09T23:59:00.000Z', false], // 08:59 KST
+    ])('%s → %s', (iso, expected) => {
+      expect(isReviewMessageHourKst(new Date(iso))).toBe(expected);
+    });
+  });
+
   describe('notifyCheckoutReview', () => {
     const flushAsync = () => new Promise(setImmediate);
 
@@ -473,7 +564,22 @@ describe('NotificationsService', () => {
         customerEmail: null,
         locale: 'ko',
         reviewPath: 'www.lifeistravel.io/review/res_1?token=guest-token',
+        source: 'owner_checkout',
       });
+    });
+
+    it('passes the auto_complete source through when the cron requests the review', async () => {
+      const { service } = createService({});
+      const sendSpy = jest
+        .spyOn(service, 'sendCheckoutNotification')
+        .mockResolvedValue(undefined);
+
+      service.notifyCheckoutReview(reservationRow, 'auto_complete');
+      await flushAsync();
+
+      expect(sendSpy).toHaveBeenCalledWith(
+        expect.objectContaining({ source: 'auto_complete' }),
+      );
     });
 
     it('prefixes the locale segment for non-Korean reservations', async () => {

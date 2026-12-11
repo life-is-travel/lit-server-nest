@@ -101,15 +101,49 @@ describe('GuestReviewService.createReview', () => {
     ).rejects.toMatchObject({ response: { code: 'UNAUTHORIZED' } });
   });
 
-  it('rejects when the reservation was auto-completed (no actual_end_time)', async () => {
+  it('rejects an auto-completed reservation that was never checked in', async () => {
     const { service, prisma } = createService();
     prisma.reservations.findFirst.mockResolvedValue({
       ...completedReservation,
       actual_end_time: null,
+      actual_start_time: null,
+      end_time: new Date(Date.now() - 24 * 60 * 60 * 1000),
     });
 
     await expect(service.createReview(validDto)).rejects.toMatchObject({
       response: { code: 'REVIEW_NOT_ELIGIBLE' },
+    });
+  });
+
+  it('accepts an auto-completed reservation that was checked in (visit confirmed)', async () => {
+    const { service, prisma } = createService();
+    prisma.reservations.findFirst.mockResolvedValue({
+      ...completedReservation,
+      actual_end_time: null,
+      actual_start_time: new Date(Date.now() - 30 * 60 * 60 * 1000),
+      end_time: new Date(Date.now() - 24 * 60 * 60 * 1000),
+    });
+    prisma.reviews.findFirst.mockResolvedValue(null);
+    prisma.reviews.create.mockImplementation(({ data }: never) =>
+      Promise.resolve(data),
+    );
+
+    await expect(service.createReview(validDto)).resolves.toMatchObject({
+      rating: 5,
+    });
+  });
+
+  it('expires a checked-in auto-completed review 14 days after the scheduled pickup', async () => {
+    const { service, prisma } = createService();
+    prisma.reservations.findFirst.mockResolvedValue({
+      ...completedReservation,
+      actual_end_time: null,
+      actual_start_time: new Date(Date.now() - 16 * 24 * 60 * 60 * 1000),
+      end_time: new Date(Date.now() - 15 * 24 * 60 * 60 * 1000),
+    });
+
+    await expect(service.createReview(validDto)).rejects.toMatchObject({
+      response: { code: 'REVIEW_WINDOW_EXPIRED' },
     });
   });
 

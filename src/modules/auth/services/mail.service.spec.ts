@@ -77,6 +77,50 @@ describe('MailService', () => {
     expect(sent.html).toContain('<table');
   });
 
+  it('uses the pickup-confirmed review copy by default and the neutral copy for auto-completed visits', async () => {
+    const { service, sendMail } = createMailService();
+    const base = {
+      locale: 'en',
+      storeName: 'Bin Mama Papa',
+      customerName: 'Guest',
+      reviewUrl: 'https://www.lifeistravel.io/en/review/res_1?token=t',
+    };
+
+    await service.sendReviewRequestEmail('guest@example.com', base);
+    await service.sendReviewRequestEmail('guest@example.com', {
+      ...base,
+      variant: 'neutral',
+    });
+
+    const [confirmed, neutral] = (
+      sendMail.mock.calls as Array<[{ subject: string; text: string }]>
+    ).map(([m]) => m);
+    expect(confirmed.text).toContain(
+      'pickup at Bin Mama Papa has been confirmed',
+    );
+    expect(neutral.subject).toBe(confirmed.subject);
+    expect(neutral.text).not.toContain('confirmed');
+    expect(neutral.text).toContain(base.reviewUrl);
+  });
+
+  it.each(['ko', 'en', 'ja', 'zh'])(
+    'neutral review copy (%s) never claims the pickup was confirmed',
+    async (locale) => {
+      const { service, sendMail } = createMailService();
+      await service.sendReviewRequestEmail('guest@example.com', {
+        locale,
+        storeName: 'S',
+        customerName: 'N',
+        reviewUrl: 'https://x/review',
+        variant: 'neutral',
+      });
+      const text = (sendMail.mock.calls as Array<[{ text: string }]>)[0][0]
+        .text;
+      expect(text).not.toMatch(/찾아가신|pickup|お引き取り|取回/);
+      expect(text).toContain('https://x/review');
+    },
+  );
+
   it('throws when SMTP credentials are missing', async () => {
     const configService = {
       get: jest.fn().mockReturnValue(''),

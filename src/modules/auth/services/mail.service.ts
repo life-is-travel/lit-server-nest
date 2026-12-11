@@ -20,16 +20,23 @@ type ReviewRequestMailParams = {
   storeName: string;
   customerName: string;
   reviewUrl: string;
+  /**
+   * pickup_confirmed: 점주 체크아웃(픽업 확인) — 기본값
+   * neutral: 자동 완료(체크인만 확인) — 짐이 아직 매장에 있을 수 있어 "찾아가셨습니다"를 쓰지 않는다
+   */
+  variant?: 'pickup_confirmed' | 'neutral';
+};
+
+type ReviewRequestTemplate = {
+  subject: (store: string) => string;
+  body: (p: { name: string; store: string; url: string }) => string;
 };
 
 @Injectable()
 export class MailService {
   private static readonly REVIEW_REQUEST_TEMPLATES: Record<
     string,
-    {
-      subject: (store: string) => string;
-      body: (p: { name: string; store: string; url: string }) => string;
-    }
+    ReviewRequestTemplate
   > = {
     ko: {
       subject: (store) => `[LIT] ${store} 이용은 어떠셨나요?`,
@@ -53,15 +60,44 @@ export class MailService {
     },
   };
 
+  /** 자동 완료(체크인만 확인)용 — 제목은 같고 본문에서 픽업 확인 문장만 뺀다 */
+  private static readonly REVIEW_REQUEST_NEUTRAL_TEMPLATES: Record<
+    string,
+    ReviewRequestTemplate
+  > = {
+    ko: {
+      subject: (store) => `[LIT] ${store} 이용은 어떠셨나요?`,
+      body: ({ name, store, url }) =>
+        `${name}님, ${store}에서 LIT 짐보관을 이용해 주셔서 감사합니다.\n\n서비스가 어떠셨는지 들려주시면 다른 여행자에게 큰 도움이 됩니다.\n\n리뷰 남기기: ${url}\n\n(이 링크는 본인 예약 전용이며 14일간 유효합니다)`,
+    },
+    en: {
+      subject: (store) => `[LIT] How was your experience at ${store}?`,
+      body: ({ name, store, url }) =>
+        `Hi ${name}, thanks for storing your luggage with LIT at ${store}.\n\nA quick review would help fellow travelers a lot.\n\nLeave a review: ${url}\n\n(This link is unique to your booking and valid for 14 days)`,
+    },
+    ja: {
+      subject: (store) => `[LIT] ${store}のご利用はいかがでしたか？`,
+      body: ({ name, store, url }) =>
+        `${name}様、${store}でLITの荷物預かりをご利用いただきありがとうございました。\n\nサービスのご感想をお聞かせいただけると、他の旅行者の大きな助けになります。\n\nレビューを書く: ${url}\n\n（このリンクはご本人の予約専用で、14日間有効です）`,
+    },
+    zh: {
+      subject: (store) => `[LIT] 您在${store}的体验如何？`,
+      body: ({ name, store, url }) =>
+        `${name}您好，感谢您在${store}使用LIT行李寄存服务。\n\n您的评价将为其他旅行者提供很大帮助。\n\n撰写评价: ${url}\n\n（此链接为您的预订专用，有效期14天）`,
+    },
+  };
+
   constructor(private readonly configService: ConfigService) {}
 
   async sendReviewRequestEmail(
     to: string,
     params: ReviewRequestMailParams,
   ): Promise<void> {
-    const template =
-      MailService.REVIEW_REQUEST_TEMPLATES[params.locale] ??
-      MailService.REVIEW_REQUEST_TEMPLATES.en;
+    const templates =
+      params.variant === 'neutral'
+        ? MailService.REVIEW_REQUEST_NEUTRAL_TEMPLATES
+        : MailService.REVIEW_REQUEST_TEMPLATES;
+    const template = templates[params.locale] ?? templates.en;
     await this.sendMail({
       to,
       subject: template.subject(params.storeName),

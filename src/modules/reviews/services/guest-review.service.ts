@@ -67,17 +67,22 @@ export class GuestReviewService {
       });
     }
 
-    // Step 3: actual_end_time 없으면 자동완료 건 (409)
-    if (!reservation.actual_end_time) {
+    // Step 3: 방문 확인(체크인 또는 체크아웃)이 없는 자동 완료 건은 거절 (409)
+    // 체크인만 된 자동 완료 건은 2026-12-10부터 허용 — 체크인 = 실제 방문 증거
+    if (!reservation.actual_end_time && !reservation.actual_start_time) {
       throw new ConflictException({
         code: 'REVIEW_NOT_ELIGIBLE',
-        message: '점주 체크아웃 확인된 예약만 리뷰를 작성할 수 있습니다.',
+        message: '매장 방문이 확인된 예약만 리뷰를 작성할 수 있습니다.',
       });
     }
 
-    // Step 4: 14일 초과 (410)
+    // Step 4: 14일 초과 (410) — 체크아웃 시각, 없으면(자동 완료) 예정 픽업 시각 기준
     const windowMs = REVIEW_WINDOW_DAYS * 24 * 60 * 60 * 1000;
-    if (Date.now() - reservation.actual_end_time.getTime() > windowMs) {
+    const windowStart =
+      reservation.actual_end_time ??
+      reservation.end_time ??
+      reservation.updated_at;
+    if (windowStart && Date.now() - windowStart.getTime() > windowMs) {
       throw new GoneException({
         code: 'REVIEW_WINDOW_EXPIRED',
         message: '리뷰 작성 기간(14일)이 만료되었습니다.',
