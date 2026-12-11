@@ -7,6 +7,25 @@ import { MailService } from '../auth/services/mail.service';
 import { createOwnerActionToken } from '../owner-actions/owner-action-token.util';
 import { StorePushService } from '../push/store-push.service';
 
+/**
+ * 리뷰 요청이 어디서 시작됐는지.
+ * - owner_checkout: 점주가 체크아웃을 눌러 픽업이 확인됨
+ * - auto_complete: 체크인(방문 확인)은 됐지만 체크아웃이 안 눌려 cron이 완료 처리함 —
+ *   픽업은 확인되지 않았으므로 "찾아가셨습니다" 문구를 쓰지 않는다
+ */
+export type ReviewRequestSource = 'owner_checkout' | 'auto_complete';
+
+/** 알림톡·문자로 리뷰 요청을 보내도 되는 한국 시각 [시작, 끝) — 자동 완료는 cron이라 새벽에도 돈다 */
+const REVIEW_MESSAGE_KST_HOURS = { start: 9, end: 21 } as const;
+
+export function isReviewMessageHourKst(now: Date = new Date()): boolean {
+  const hour = (now.getUTCHours() + 9) % 24;
+  return (
+    hour >= REVIEW_MESSAGE_KST_HOURS.start &&
+    hour < REVIEW_MESSAGE_KST_HOURS.end
+  );
+}
+
 export interface CheckoutNotificationData {
   reservationId: string;
   storeName: string;
@@ -16,6 +35,7 @@ export interface CheckoutNotificationData {
   locale: string;
   /** 프로토콜 없는 리뷰 URL — 알림톡 변수(https:// 고정)와 공유 */
   reviewPath: string;
+  source: ReviewRequestSource;
 }
 
 export interface CreateNotificationData {
@@ -266,6 +286,21 @@ const REVIEW_SMS_TEMPLATES: Record<
     `[LIT] 已确认您在${store}取回行李。\n感谢使用LIT！您的评价将帮助其他旅行者。\n撰写评价: ${url}`,
 };
 
+/** 자동 완료(체크인만 확인) 리뷰 요청 SMS — 픽업 확인 문장 없이 */
+const REVIEW_SMS_NEUTRAL_TEMPLATES: Record<
+  string,
+  (p: { store: string; url: string }) => string
+> = {
+  ko: ({ store, url }) =>
+    `[LIT] ${store}에서 짐보관을 이용해 주셔서 감사합니다.\n리뷰를 남겨주시면 다른 여행자에게 큰 도움이 됩니다.\n리뷰 남기기: ${url}`,
+  en: ({ store, url }) =>
+    `[LIT] Thanks for storing your luggage at ${store}.\nA quick review helps fellow travelers.\nLeave a review: ${url}`,
+  ja: ({ store, url }) =>
+    `[LIT] ${store}での荷物預かりをご利用いただきありがとうございました。\nレビューが他の旅行者の助けになります。\nレビューを書く: ${url}`,
+  zh: ({ store, url }) =>
+    `[LIT] 感谢您在${store}使用行李寄存服务。\n您的评价将帮助其他旅行者。\n撰写评价: ${url}`,
+};
+
 @Injectable()
 export class NotificationsService {
   private readonly logger = new Logger(NotificationsService.name);
@@ -293,12 +328,14 @@ export class NotificationsService {
       | 'locale'
       | 'qr_code'
     >,
+    source: ReviewRequestSource = 'owner_checkout',
   ): void {
     if (!reservation.qr_code) {
       // 토큰 없는 리뷰 링크 발송 방지
       this.logger.warn({
         event: 'notifications.review_link_skipped',
         reservationId: reservation.id,
+        source,
       });
       return;
     }
@@ -319,6 +356,7 @@ export class NotificationsService {
         customerEmail: reservation.customer_email,
         locale: reservation.locale,
         reviewPath: `www.lifeistravel.io${localePrefix}/review/${reservation.id}?token=${qrCode}`,
+        source,
       });
     })().catch((err: unknown) =>
       this.logger.error('체크아웃 리뷰요청 발송 실패', err),
@@ -863,11 +901,35 @@ export class NotificationsService {
    * 점주 체크아웃 시 고객 리뷰 요청.
    * 한국번호+ko → 알림톡(실패 시 LMS), 이메일 예약 → 이메일, 해외번호 → 이메일 우선 LMS fallback.
    * 채널 실패는 여기서 error 로그로 흡수하고 예외를 밖으로 던지지 않는다.
+   *
+   * 자동 완료(source=auto_complete)는 이메일은 그대로, 전화번호 채널은
+   * 승인된 알림톡 문구("찾아가셨습니다")를 쓸 수 없어 중립 문구 LMS로만,
+   * 그것도 한국 시각 09~21시에만 보낸다 (cron이 새벽에도 돌기 때문).
    */
   async sendCheckoutNotification(
     data: CheckoutNotificationData,
   ): Promise<void> {
     const reviewUrl = `https://${data.reviewPath}`;
+
+    if (data.source === 'auto_complete') {
+      const email = data.customerPhone.includes('@')
+        ? (data.customerEmail ?? data.customerPhone)
+        : data.customerEmail;
+      if (email) {
+        await this.sendReviewRequestEmailSafely(email, data, reviewUrl);
+        return;
+      }
+      if (!isReviewMessageHourKst()) {
+        this.logger.log({
+          event: 'notifications.review_message_quiet_hours_skipped',
+          reservationId: data.reservationId,
+          source: data.source,
+        });
+        return;
+      }
+      await this.sendReviewSms(data, reviewUrl);
+      return;
+    }
 
     if (data.customerPhone.includes('@')) {
       await this.sendReviewRequestEmailSafely(
@@ -908,10 +970,13 @@ export class NotificationsService {
         storeName: data.storeName,
         customerName: data.customerName,
         reviewUrl,
+        variant:
+          data.source === 'auto_complete' ? 'neutral' : 'pickup_confirmed',
       });
       this.logger.log({
         event: 'notifications.review_email_sent',
         reservationId: data.reservationId,
+        source: data.source,
         email,
       });
     } catch (err: unknown) {
@@ -919,6 +984,7 @@ export class NotificationsService {
         event: 'notifications.channel_failed',
         channel: 'review_email',
         reservationId: data.reservationId,
+        source: data.source,
         err,
       });
     }
@@ -980,8 +1046,11 @@ export class NotificationsService {
       return;
     }
 
-    const template =
-      REVIEW_SMS_TEMPLATES[data.locale] ?? REVIEW_SMS_TEMPLATES.en;
+    const templates =
+      data.source === 'auto_complete'
+        ? REVIEW_SMS_NEUTRAL_TEMPLATES
+        : REVIEW_SMS_TEMPLATES;
+    const template = templates[data.locale] ?? templates.en;
     const text = template({ store: data.storeName, url: reviewUrl });
 
     try {
@@ -997,6 +1066,7 @@ export class NotificationsService {
         event: 'notifications.review_sms_sent',
         reservationId: data.reservationId,
         locale: data.locale,
+        source: data.source,
       });
     } catch (err: unknown) {
       this.logger.error({

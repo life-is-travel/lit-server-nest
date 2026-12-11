@@ -342,8 +342,9 @@ MoSCoW 우선순위는 제품 핵심성을 기준으로 한 분류다.
 ### F-020 예약 알림 발송 (`notifications`, 시스템)
 **유저 스토리**: 시스템으로서 점주와 고객에게 예약 상태를 알리기 위해 알림톡·SMS·Discord·이메일을 발송한다.
 
-- ✅ 발송 트리거는 네 가지다. 비회원 예약 생성(`POST /api/guest/reservations`) → Discord + 점주 알림톡 + 고객 알림, 비회원 취소(`PUT /api/guest/reservations/:id/cancel`) → Discord + 점주 취소 알림톡, 점주 확인 체크아웃(F-021 체크아웃 또는 `PUT /api/reservations/:id/status`로 `completed` 전이) → 고객 리뷰 요청, 리뷰 작성(F-022)·짐 사진 등록(F-023) → Discord.
-- ✅ 점주·고객 예약 API로 생성한 예약과 자동 완료 크론(6시간 유예)으로 `completed`가 된 예약에는 알림이 발송되지 않는다.
+- ✅ 발송 트리거는 네 가지다. 비회원 예약 생성(`POST /api/guest/reservations`) → Discord + 점주 알림톡 + 고객 알림, 비회원 취소(`PUT /api/guest/reservations/:id/cancel`) → Discord + 점주 취소 알림톡, 점주 확인 체크아웃(F-021 체크아웃 또는 `PUT /api/reservations/:id/status`로 `completed` 전이)·체크인된 예약의 자동 완료 → 고객 리뷰 요청, 리뷰 작성(F-022)·짐 사진 등록(F-023) → Discord.
+- ✅ 점주·고객 예약 API로 생성한 예약에는 알림이 발송되지 않는다. 자동 완료 크론(6시간 유예)으로 `completed`가 된 예약은 **체크인 기록(`actual_start_time`)이 있을 때만** 리뷰 요청을 보낸다(2026-12-10, 체크인 = 실제 방문 증거). 체크인 없는 자동 완료(노쇼 가능성)는 보내지 않는다.
+- ✅ 자동 완료 리뷰 요청(`source=auto_complete`)은 픽업이 확인되지 않았으므로 "찾아가셨습니다" 문장이 없는 중립 문구를 쓴다. 이메일은 시간 제한 없이 보내고, 전화번호 채널은 승인된 체크아웃 알림톡 대신 중립 문구 LMS를 한국 시각 09~21시에만 보낸다(그 밖엔 건너뜀). 커밋 후 재조회로 그사이 점주가 체크아웃한 행(`actual_end_time` 있음)은 제외하고, 그룹 예약은 한 번만 보낸다.
 - ✅ 모든 발송은 fire-and-forget이다. Solapi·Discord·SMTP 장애는 로그(`notifications.channel_failed`)만 남기고 예약 생성·취소·체크아웃·리뷰 작성의 응답을 바꾸지 않는다. 재시도·재발송·전송 결과 저장은 없다.
 - ✅ 점주 수신자는 `notification_phone`(비어 있으면 `phone_number`)과 `notification_phones`(JSON 배열)이며, Solapi 형식으로 정규화(`+82` → `0`)한 뒤 중복을 제거하고 9자리 미만은 버린다. 유효 수신자가 없으면 발송을 건너뛰고, 수신자 하나의 실패가 다른 수신자를 막지 않는다.
 - ✅ 점주 예약 생성 알림톡 변수는 `store_name, reservation_code, customer_contact, luggage_list, start_time, end_time, amount, customer_language, action_url`이며 `action_url`은 F-021 점주 액션 링크다. 총액이 0 이하이면 `amount`는 `현장결제`다. 취소 알림톡 변수는 `reservation_code, customer_contact, luggage_list, start_time, cancel_time`이다.
@@ -371,7 +372,7 @@ MoSCoW 우선순위는 제품 핵심성을 기준으로 한 분류다.
 **유저 스토리**: 손님으로서 이용 후 매장을 평가하고, 점주로서 리뷰를 확인하고 답글을 단다.
 
 - ✅ `POST /api/guest/reviews` — `reservationId`와 리뷰 요청 링크의 `token`(예약 `qr_code`)으로 본인을 확인한다. 토큰 불일치 → 401, 예약 미존재 → 404.
-- ✅ 작성 조건은 `status=completed`이고 `actual_end_time`이 있는 예약(자동 완료 건 제외)이며 아니면 409 `REVIEW_NOT_ELIGIBLE`. `actual_end_time`으로부터 14일 초과 → 410 `REVIEW_WINDOW_EXPIRED`.
+- ✅ 작성 조건은 `status=completed`이고 방문이 확인된 예약(`actual_end_time` 또는 `actual_start_time` 있음 — 체크인 없는 자동 완료 건 제외)이며 아니면 409 `REVIEW_NOT_ELIGIBLE`. 14일 기준 시각은 `actual_end_time`, 없으면 예정 픽업(`end_time`) — 초과 시 410 `REVIEW_WINDOW_EXPIRED`.
 - ✅ 리뷰는 예약 그룹당 1건이다(대표 예약 id 기준, DB 유니크). 중복 → 409 `REVIEW_ALREADY_EXISTS`.
 - ✅ `rating`은 1~5 필수, `serviceRating`은 1~5 선택, `comment`는 선택(최대 1000자, 별점만 제출 가능), `photoUrls`는 최대 3개이며 `CF_R2_PUBLIC_URL` 아래의 URL만 허용한다(아니면 400 `INVALID_PHOTO_URL`).
 - ✅ 작성자 표시는 저장 시점에 마스킹된다(`010-****-5678`, `ja****@gmail.com`). 원본 연락처는 `reviews`에 저장되지 않는다. 작성 시 Discord 알림(F-020)이 발송된다.
