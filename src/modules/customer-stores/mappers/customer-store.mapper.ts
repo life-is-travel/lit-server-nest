@@ -1,6 +1,5 @@
 import { Prisma } from '@prisma/client';
 import { maskReviewAuthorDisplay } from '../../../common/transformers/mask-contact.util';
-import { resolveOwnerPhone } from '../../../common/transformers/resolve-owner-phone.util';
 import {
   CustomerStoreResponseDto,
   StoreTranslationTextDto,
@@ -21,8 +20,6 @@ export const toCustomerStoreResponse = (
   businessName: store.business_name,
   description: store.description,
   phoneNumber: store.store_phone_number ?? null,
-  ownerPhone:
-    resolveOwnerPhone(store.notification_phone, store.phone_number) || null,
   address: store.address,
   latitude: decimalToNumber(store.latitude),
   longitude: decimalToNumber(store.longitude),
@@ -73,6 +70,10 @@ const mapReviewForPublic = (review: ReviewRecord): Record<string, unknown> => {
     fallback: mapped.customerName as string,
   });
   delete mapped.reservations;
+  // Public endpoint: guest customer_id embeds the raw phone/email (guest_<contact>_<ts>),
+  // and reservation_id is a lookup key — neither belongs in an unauthenticated response.
+  delete mapped.customerId;
+  delete mapped.reservationId;
   return mapped;
 };
 

@@ -8,7 +8,7 @@ const baseRecord = {
   description: null,
   phone_number: '010-0000-0000',
   store_phone_number: null,
-  notification_phone: null,
+  notification_phone: '010-1111-2222',
   address: '서울시 어딘가',
   latitude: null,
   longitude: null,
@@ -89,5 +89,43 @@ describe('toCustomerStoreResponse', () => {
 
     expect(result.reviews[0]?.customerName).toBe('010-****-5432');
     expect(result.reviews[0]).not.toHaveProperty('reservations');
+  });
+
+  it('공개 응답에 점주 개인 번호를 싣지 않는다', () => {
+    const result = toCustomerStoreResponse(baseRecord);
+    expect(result).not.toHaveProperty('ownerPhone');
+    expect(JSON.stringify(result)).not.toContain('010-0000-0000');
+    expect(JSON.stringify(result)).not.toContain('010-1111-2222');
+  });
+
+  it('리뷰에서 연락처가 박힌 customerId와 reservationId를 뺀다', () => {
+    const record = {
+      ...baseRecord,
+      reviews: [
+        {
+          id: 'review_2',
+          store_id: 'store-1',
+          customer_id: 'guest_01098765432_1788068562651',
+          customer_name: '010-****-5432',
+          reservation_id: 'res_2',
+          rating: 5,
+          comment: '',
+          created_at: new Date('2026-01-01T00:00:00.000Z'),
+          updated_at: new Date('2026-01-01T00:00:00.000Z'),
+          reservations: {
+            customer_phone: '01098765432',
+            customer_email: null,
+          },
+        },
+      ],
+    } as unknown as CustomerStoreDetailRecord;
+
+    const review = toCustomerStoreResponse(record).reviews[0];
+
+    expect(review).not.toHaveProperty('customerId');
+    expect(review).not.toHaveProperty('reservationId');
+    expect(JSON.stringify(review)).not.toContain('01098765432');
+    expect(review?.id).toBe('review_2');
+    expect(review?.rating).toBe(5);
   });
 });
