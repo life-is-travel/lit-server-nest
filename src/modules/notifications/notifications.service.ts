@@ -4,6 +4,11 @@ import { reservations } from '@prisma/client';
 import { SolapiMessageService } from 'solapi';
 import { PrismaService } from '../../common/database/prisma.service';
 import { MailService } from '../auth/services/mail.service';
+import {
+  localizedStoreName,
+  resolveReservationMailLocale,
+} from '../auth/services/reservation-created-mail';
+import { toNameTranslations } from '../reservations/services/reservation-mail-store';
 import { createOwnerActionToken } from '../owner-actions/owner-action-token.util';
 import { StorePushService } from '../push/store-push.service';
 
@@ -271,22 +276,10 @@ const SMS_TEMPLATES: Record<
     `[LIT] 预订已确认！\n预订码: ${code}\n商店: ${store}\n地址: ${address}\n行李: ${luggage}\n寄存开始: ${start}\n取件时间: ${end}\n金额: ${amount}\n查询预订: ${url}\n祝您旅途愉快！✈️\n咨询: contact@lifeistravel.io`,
 };
 
-/** 체크아웃 리뷰 요청 SMS 템플릿 (알림톡 실패·해외번호 fallback) */
-const REVIEW_SMS_TEMPLATES: Record<
-  string,
-  (p: { store: string; url: string }) => string
-> = {
-  ko: ({ store, url }) =>
-    `[LIT] ${store}에서 짐을 찾아가신 것이 확인되었습니다.\n이용해 주셔서 감사합니다! 리뷰를 남겨주시면 다른 여행자에게 큰 도움이 됩니다.\n리뷰 남기기: ${url}`,
-  en: ({ store, url }) =>
-    `[LIT] Your luggage pickup at ${store} is confirmed.\nThanks for using LIT! A quick review helps fellow travelers.\nLeave a review: ${url}`,
-  ja: ({ store, url }) =>
-    `[LIT] ${store}でのお荷物のお引き取りを確認しました。\nご利用ありがとうございました！レビューが他の旅行者の助けになります。\nレビューを書く: ${url}`,
-  zh: ({ store, url }) =>
-    `[LIT] 已确认您在${store}取回行李。\n感谢使用LIT！您的评价将帮助其他旅行者。\n撰写评价: ${url}`,
-};
-
-/** 자동 완료(체크인만 확인) 리뷰 요청 SMS — 픽업 확인 문장 없이 */
+/**
+ * 리뷰 요청 SMS(알림톡 실패·해외번호 fallback) — 점주 체크아웃·자동 완료 모두 이 문구.
+ * 손님이 실제로 짐을 찾아갔는지 서버가 확신할 수 없어 "찾아가셨습니다"를 쓰지 않는다(2026-12-17).
+ */
 const REVIEW_SMS_NEUTRAL_TEMPLATES: Record<
   string,
   (p: { store: string; url: string }) => string
@@ -344,13 +337,26 @@ export class NotificationsService {
     void (async () => {
       const store = await this.prisma.stores.findFirst({
         where: { id: reservation.store_id },
-        select: { business_name: true },
+        select: {
+          business_name: true,
+          store_translations: {
+            where: { field: 'business_name' },
+            select: { locale: true, text: true },
+          },
+        },
       });
       const localePrefix =
         reservation.locale === 'ko' ? '' : `/${reservation.locale}`;
       await this.sendCheckoutNotification({
         reservationId: reservation.id,
-        storeName: store?.business_name ?? '',
+        // 외국어 손님에겐 자동 번역 매장명(F-028), 없으면 원문
+        storeName: store
+          ? localizedStoreName(
+              store.business_name,
+              toNameTranslations(store.store_translations),
+              resolveReservationMailLocale(reservation.locale),
+            )
+          : '',
         customerName: reservation.customer_name,
         customerPhone: reservation.customer_phone,
         customerEmail: reservation.customer_email,
@@ -1046,11 +1052,9 @@ export class NotificationsService {
       return;
     }
 
-    const templates =
-      data.source === 'auto_complete'
-        ? REVIEW_SMS_NEUTRAL_TEMPLATES
-        : REVIEW_SMS_TEMPLATES;
-    const template = templates[data.locale] ?? templates.en;
+    const template =
+      REVIEW_SMS_NEUTRAL_TEMPLATES[data.locale] ??
+      REVIEW_SMS_NEUTRAL_TEMPLATES.en;
     const text = template({ store: data.storeName, url: reviewUrl });
 
     try {

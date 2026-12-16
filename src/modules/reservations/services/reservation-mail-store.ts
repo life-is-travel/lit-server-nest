@@ -13,6 +13,19 @@ export type ReservationMailStoreInfo = {
  * 쿠폰 조건은 공개 쿠폰 정책 조회(listPublicPolicies)와 같다: 사용 중 + 매장 혜택형.
  * 조회가 실패해도 메일은 상호만으로 나가야 하므로 예외를 던지지 않는다.
  */
+/** store_translations(business_name) 행 → { en, ja, zh } */
+export function toNameTranslations(
+  rows: Array<{ locale: string; text: string }> | null | undefined,
+): Partial<Record<'en' | 'ja' | 'zh', string>> {
+  const out: Partial<Record<'en' | 'ja' | 'zh', string>> = {};
+  for (const row of rows ?? []) {
+    if (row.locale === 'en' || row.locale === 'ja' || row.locale === 'zh') {
+      out[row.locale] = row.text;
+    }
+  }
+  return out;
+}
+
 export async function loadReservationMailStoreInfo(
   prisma: PrismaService,
   storeId: string,
@@ -28,6 +41,10 @@ export async function loadReservationMailStoreInfo(
           latitude: true,
           longitude: true,
           slug: true,
+          store_translations: {
+            where: { field: 'business_name' },
+            select: { locale: true, text: true },
+          },
         },
       }),
       prisma.coupon_policies.findFirst({
@@ -51,6 +68,7 @@ export async function loadReservationMailStoreInfo(
             longitude:
               store.longitude === null ? null : Number(store.longitude),
             slug: store.slug,
+            nameTranslations: toNameTranslations(store.store_translations),
           }
         : null,
       hasStoreCoupon: policy !== null,
