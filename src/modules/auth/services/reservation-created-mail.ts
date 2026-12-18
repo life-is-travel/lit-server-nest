@@ -20,6 +20,8 @@ export type ReservationMailStore = {
   latitude?: number | null;
   longitude?: number | null;
   slug?: string | null;
+  /** 자동 번역된 매장명(store_translations, F-028) — 외국어 메일은 이 이름을 먼저 쓴다 */
+  nameTranslations?: Partial<Record<'en' | 'ja' | 'zh', string>> | null;
 };
 
 export type ReservationCreatedMailContext = {
@@ -43,7 +45,7 @@ export type ReservationCreatedMailContext = {
 export type BuiltMail = { subject: string; text: string; html: string };
 
 const SITE = 'https://www.lifeistravel.io';
-const FONT =
+export const FONT =
   "-apple-system,'Apple SD Gothic Neo','Hiragino Sans','PingFang SC','Malgun Gothic',Arial,sans-serif";
 
 const INTL_LOCALE: Record<ReservationMailLocale, string> = {
@@ -80,6 +82,8 @@ type Copy = {
   freeCancel: string;
   compensation: string;
   fallbackStoreName: string;
+  /** 외국어 메일에서 번역 매장명 아래 한글 간판 이름 안내 */
+  koreanSign: string | null;
 };
 
 const COPY: Record<ReservationMailLocale, Copy> = {
@@ -117,6 +121,7 @@ const COPY: Record<ReservationMailLocale, Copy> = {
     freeCancel: '짐을 맡기기 전까지 무료로 취소할 수 있어요.',
     compensation: '분실·파손 시 LIT가 최대 ₩500,000까지 보상해요.',
     fallbackStoreName: 'LIT 제휴 매장',
+    koreanSign: null,
   },
   en: {
     subject: 'Reservation confirmed',
@@ -152,6 +157,7 @@ const COPY: Record<ReservationMailLocale, Copy> = {
     freeCancel: 'Free cancellation until you drop off your bags.',
     compensation: 'Loss or damage covered by LIT up to ₩500,000.',
     fallbackStoreName: 'LIT partner store',
+    koreanSign: 'Korean sign',
   },
   ja: {
     subject: '予約完了',
@@ -187,6 +193,7 @@ const COPY: Record<ReservationMailLocale, Copy> = {
     freeCancel: '荷物を預けるまでは無料でキャンセルできます。',
     compensation: '紛失・破損はLITが最大₩500,000まで補償します。',
     fallbackStoreName: 'LIT提携店舗',
+    koreanSign: '韓国語の看板',
   },
   zh: {
     subject: '预约成功',
@@ -222,8 +229,19 @@ const COPY: Record<ReservationMailLocale, Copy> = {
     freeCancel: '寄存行李之前可免费取消。',
     compensation: '如有丢失或损坏，LIT最高赔偿₩500,000。',
     fallbackStoreName: 'LIT合作门店',
+    koreanSign: '韩文招牌',
   },
 };
+
+/** 메일 언어에 맞는 매장명 — ko는 원문, 그 외는 자동 번역이 있으면 번역(없으면 원문) */
+export function localizedStoreName(
+  name: string,
+  translations: ReservationMailStore['nameTranslations'],
+  locale: ReservationMailLocale,
+): string {
+  if (locale === 'ko') return name;
+  return translations?.[locale]?.trim() || name;
+}
 
 export function resolveReservationMailLocale(
   locale?: string | null,
@@ -239,11 +257,11 @@ export function shortReservationCode(id: string): string {
   return tail.slice(-6).toUpperCase();
 }
 
-function localePrefix(locale: ReservationMailLocale): string {
+export function localePrefix(locale: ReservationMailLocale): string {
   return locale === 'ko' ? '' : '/' + locale;
 }
 
-function escapeHtml(value: string): string {
+export function escapeHtml(value: string): string {
   return value
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
@@ -411,8 +429,17 @@ export function buildReservationCreatedMail(
 ): BuiltMail {
   const locale = resolveReservationMailLocale(ctx.locale);
   const c = COPY[locale];
-  const storeName =
+  const originalName =
     ctx.store?.name?.trim() || ctx.storeName?.trim() || c.fallbackStoreName;
+  const storeName = localizedStoreName(
+    originalName,
+    ctx.store?.nameTranslations,
+    locale,
+  );
+  const koreanSignLine =
+    c.koreanSign && storeName !== originalName
+      ? c.koreanSign + ': ' + originalName
+      : null;
   const fullAddress = [
     ctx.store?.address?.trim(),
     ctx.store?.detailAddress?.trim(),
@@ -446,6 +473,7 @@ export function buildReservationCreatedMail(
     '',
     c.store + ': ' + storeName,
   ];
+  if (koreanSignLine) textLines.push('(' + koreanSignLine + ')');
   if (links.storePage) textLines.push(c.storePage + ': ' + links.storePage);
   if (fullAddress) {
     textLines.push(c.address + ': ' + fullAddress);
@@ -538,6 +566,7 @@ export function buildReservationCreatedMail(
     '<b>' +
     e(storeName) +
     '</b>' +
+    (koreanSignLine ? hint(e(koreanSignLine)) : '') +
     (links.storePage
       ? '<div style="margin-top:3px"><a href="' +
         e(links.storePage) +

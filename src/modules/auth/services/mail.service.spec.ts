@@ -77,7 +77,7 @@ describe('MailService', () => {
     expect(sent.html).toContain('<table');
   });
 
-  it('uses the pickup-confirmed review copy by default and the neutral copy for auto-completed visits', async () => {
+  it('sends the same "how was it" review copy for owner checkout and auto-completed visits', async () => {
     const { service, sendMail } = createMailService();
     const base = {
       locale: 'en',
@@ -96,7 +96,7 @@ describe('MailService', () => {
       sendMail.mock.calls as Array<[{ subject: string; text: string }]>
     ).map(([m]) => m);
     expect(confirmed.text).toContain(
-      'pickup at Bin Mama Papa has been confirmed',
+      'thanks for storing your luggage with LIT at Bin Mama Papa',
     );
     expect(neutral.subject).toBe(confirmed.subject);
     expect(neutral.text).not.toContain('confirmed');

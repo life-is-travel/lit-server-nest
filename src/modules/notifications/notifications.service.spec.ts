@@ -518,6 +518,26 @@ describe('NotificationsService', () => {
         expect.objectContaining({ variant: 'pickup_confirmed' }),
       );
     });
+
+    it.each(['ko', 'en', 'ja', 'zh'])(
+      'owner-checkout LMS (%s) does not claim the luggage was picked up',
+      async (locale) => {
+        const { service } = createService(solapiEnv);
+
+        await service.sendCheckoutNotification({
+          ...checkoutData,
+          customerPhone: '+819012345678',
+          customerEmail: null,
+          locale,
+        });
+
+        const sent = (
+          solapiSendMock.mock.calls as Array<[{ text: string; type: string }]>
+        )[0][0];
+        expect(sent.type).toBe('LMS');
+        expect(sent.text).not.toMatch(/찾아가|confirmed|お引き取り|取回/);
+      },
+    );
   });
 
   describe('isReviewMessageHourKst', () => {
