@@ -81,6 +81,12 @@ export class StorePushService {
       select: { push_token: true },
     });
     if (devices.length === 0) {
+      // 받을 기기가 없어 알림이 안 간 경우도 로그로 남겨, "알림이 안 와요" 문의를 로그만으로 가린다.
+      this.logger.log({
+        event: 'push.no_devices',
+        storeId,
+        type: message.data.type,
+      });
       return;
     }
 

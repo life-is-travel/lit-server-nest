@@ -1,4 +1,5 @@
 /* eslint-disable @typescript-eslint/no-unsafe-assignment */
+import { Logger } from '@nestjs/common';
 import { StorePushService } from './store-push.service';
 
 const createService = (tokens: string[] = []) => {
@@ -102,12 +103,20 @@ describe('StorePushService', () => {
     expect(fcmSender.send).toHaveBeenCalledWith(['tok_1', 'tok_2'], message);
   });
 
-  it('기기가 없으면 발송하지 않는다', async () => {
+  it('기기가 없으면 발송하지 않고 push.no_devices 로그를 남긴다', async () => {
     const { service, fcmSender } = createService([]);
+    const logSpy = jest
+      .spyOn((service as never as { logger: Logger }).logger, 'log')
+      .mockImplementation(() => undefined);
 
     await service.notifyStore('store_1', message);
 
     expect(fcmSender.send).not.toHaveBeenCalled();
+    expect(logSpy).toHaveBeenCalledWith({
+      event: 'push.no_devices',
+      storeId: 'store_1',
+      type: 'reservation_created',
+    });
   });
 
   it('만료된 토큰은 발송 후 지운다', async () => {
