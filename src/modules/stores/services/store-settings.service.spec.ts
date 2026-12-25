@@ -100,4 +100,73 @@ describe('StoreSettingsService.upsertOperatingHours (break/public holiday)', () 
       }),
     ).rejects.toBeInstanceOf(BadRequestException);
   });
+
+  describe('specialHours', () => {
+    beforeEach(() => {
+      // 2026-12-26 00:30 KST — UTC로는 아직 25일
+      jest.useFakeTimers({ now: new Date('2026-12-25T15:30:00Z') });
+    });
+    afterEach(() => jest.useRealTimers());
+
+    const day = (date: string, openTime = '12:00', closeTime = '16:00') => ({
+      date,
+      openTime,
+      closeTime,
+    });
+
+    it('drops past dates (KST) and sorts the rest', async () => {
+      const data = await run({
+        specialHours: [day('2026-12-31'), day('2026-12-25'), day('2026-12-26')],
+      });
+      expect(data.special_hours).toEqual([
+        day('2026-12-26'),
+        day('2026-12-31'),
+      ]);
+    });
+
+    it('keeps the existing value when omitted and clears on an empty array', async () => {
+      const existing = { special_hours: [day('2026-12-31')] };
+      expect((await run({}, existing)).special_hours).toEqual(
+        existing.special_hours,
+      );
+      expect((await run({ specialHours: [] }, existing)).special_hours).toBe(
+        Prisma.DbNull,
+      );
+    });
+
+    it('accepts a 00:00 close as midnight', async () => {
+      const entry = day('2026-12-31', '13:00', '00:00');
+      expect((await run({ specialHours: [entry] })).special_hours).toEqual([
+        entry,
+      ]);
+    });
+
+    it.each([
+      [{ date: '2026-02-30', openTime: '12:00', closeTime: '16:00' }],
+      [{ date: '2026-12-26T00:00', openTime: '12:00', closeTime: '16:00' }],
+      [{ date: '2026-12-26', openTime: '12:00' }],
+      [{ date: '2026-12-26', openTime: '25:00', closeTime: '16:00' }],
+    ])('rejects a malformed entry %j', async (entry) => {
+      await expect(
+        run({ specialHours: [entry as never] }),
+      ).rejects.toBeInstanceOf(BadRequestException);
+    });
+
+    it('rejects more than 30 entries', async () => {
+      await expect(
+        run({
+          specialHours: Array.from({ length: 31 }, () => day('2027-01-01')),
+        }),
+      ).rejects.toBeInstanceOf(BadRequestException);
+    });
+
+    it('rejects duplicate dates and a close that is not after open', async () => {
+      await expect(
+        run({ specialHours: [day('2026-12-31'), day('2026-12-31')] }),
+      ).rejects.toBeInstanceOf(BadRequestException);
+      await expect(
+        run({ specialHours: [day('2026-12-31', '16:00', '12:00')] }),
+      ).rejects.toBeInstanceOf(BadRequestException);
+    });
+  });
 });

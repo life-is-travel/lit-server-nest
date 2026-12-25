@@ -5,6 +5,7 @@ import {
   isStorageTypeEnabled,
 } from '../../reservations/pricing/reservation-pricing.constants';
 import { StoreSettingsResponseDto } from '../dto/store-settings.dto';
+import { readSpecialHours } from '../utils/special-hours.util';
 
 type StoreSettingsRecord = NonNullable<
   Awaited<ReturnType<PrismaService['store_settings']['findUnique']>>
@@ -38,6 +39,7 @@ export const toStoreSettingsResponse = ({
         dailyHours: toDailyHours(hours),
         breakTimes: toBreakTimes(hours.break_times),
         publicHoliday: toPublicHoliday(hours.public_holiday_hours),
+        specialHours: readSpecialHours(hours.special_hours),
         totalSlots: settings?.total_slots ?? 20,
         dailyRateThreshold: settings?.daily_rate_threshold ?? 7,
         autoApproval: settings?.auto_approval ?? false,

@@ -95,6 +95,25 @@ export class StoreDayHoursDto {
   isOperating?: boolean;
 }
 
+export class StoreSpecialHoursDto {
+  @ApiProperty({ example: '2026-12-26', description: '적용할 날짜(KST)' })
+  @IsDateString({ strict: true })
+  @Matches(/^\d{4}-\d{2}-\d{2}$/, {
+    message: 'date는 YYYY-MM-DD 형식이어야 합니다.',
+  })
+  date!: string;
+
+  @ApiProperty({ example: '12:00' })
+  @Transform(normalizeTimeValue)
+  @Matches(TIME_PATTERN, { message: 'openTime은 HH:mm 형식이어야 합니다.' })
+  openTime!: string;
+
+  @ApiProperty({ example: '16:00', description: '00:00은 그날 24시' })
+  @Transform(normalizeTimeValue)
+  @Matches(TIME_PATTERN, { message: 'closeTime은 HH:mm 형식이어야 합니다.' })
+  closeTime!: string;
+}
+
 export class StoreBreakTimeDto {
   @ApiPropertyOptional({ example: '15:00' })
   @IsOptional()
@@ -261,7 +280,8 @@ export class StoreOperationSettingsDto {
 
   @ApiPropertyOptional({
     type: StoreBreakTimesDto,
-    description: '요일별 브레이크타임. 요일 값이 null이면 해당 요일 브레이크 없음',
+    description:
+      '요일별 브레이크타임. 요일 값이 null이면 해당 요일 브레이크 없음',
   })
   @IsOptional()
   @ValidateNested()
@@ -276,6 +296,18 @@ export class StoreOperationSettingsDto {
   @ValidateNested()
   @Type(() => StoreDayHoursDto)
   publicHoliday?: StoreDayHoursDto;
+
+  @ApiPropertyOptional({
+    type: [StoreSpecialHoursDto],
+    description:
+      '특정 날짜만 다른 영업시간. 생략하면 기존 값 유지, 빈 배열이면 모두 삭제',
+  })
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(30)
+  @ValidateNested({ each: true })
+  @Type(() => StoreSpecialHoursDto)
+  specialHours?: StoreSpecialHoursDto[];
 
   @ApiPropertyOptional()
   @IsOptional()

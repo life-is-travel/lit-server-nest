@@ -12,10 +12,16 @@ import {
   StoreDayHoursDto,
   StoreOperationSettingsDto,
   StoreSettingsResponseDto,
+  StoreSpecialHoursDto,
   StoreStorageSettingsDto,
   UpdateStoreSettingsDto,
 } from '../dto/store-settings.dto';
 import { toStoreSettingsResponse } from '../mappers/store-settings.mapper';
+import {
+  isSpecialHours,
+  MAX_SPECIAL_HOURS,
+  readSpecialHours,
+} from '../utils/special-hours.util';
 import { StoreStorageSyncService } from './store-storage-sync.service';
 
 type StoreSettingsRecord = Awaited<
@@ -398,6 +404,10 @@ export class StoreSettingsService {
         operation.publicHoliday !== undefined
           ? this.buildPublicHoliday(operation.publicHoliday)
           : (existing?.public_holiday_hours ?? Prisma.DbNull),
+      special_hours:
+        operation.specialHours !== undefined
+          ? this.buildSpecialHours(operation.specialHours)
+          : (existing?.special_hours ?? Prisma.DbNull),
       is_24_hours:
         operation.is24Hours !== undefined
           ? operation.is24Hours
@@ -474,6 +484,46 @@ export class StoreSettingsService {
     }
 
     return { isOperating, openTime, closeTime };
+  }
+
+  /**
+   * operationSettings는 예전 앱 호환 때문에 DTO 중첩 검증을 하지 않으므로
+   * (UpdateStoreSettingsDto에 @ValidateNested 없음) 형식까지 여기서 확인한다.
+   */
+  private buildSpecialHours(
+    entries: StoreSpecialHoursDto[],
+  ): Prisma.InputJsonValue | typeof Prisma.DbNull {
+    if (!Array.isArray(entries) || entries.length > MAX_SPECIAL_HOURS) {
+      throw new BadRequestException(
+        `특정 날짜 영업시간은 최대 ${MAX_SPECIAL_HOURS}개까지 등록할 수 있습니다.`,
+      );
+    }
+
+    const dates = new Set<string>();
+    for (const entry of entries) {
+      if (!isSpecialHours(entry)) {
+        throw new BadRequestException(
+          '특정 날짜 영업시간은 date(YYYY-MM-DD), openTime·closeTime(HH:mm)이 모두 필요합니다.',
+        );
+      }
+      const { date, openTime, closeTime } = entry;
+      if (dates.has(date)) {
+        throw new BadRequestException(
+          `${date} 영업시간이 두 번 들어 있습니다.`,
+        );
+      }
+      dates.add(date);
+
+      // 마감 00:00은 그날 24시
+      if (closeTime !== '00:00' && openTime >= closeTime) {
+        throw new BadRequestException(
+          `${date} 마감 시간은 오픈 시간보다 늦어야 합니다.`,
+        );
+      }
+    }
+
+    const upcoming = readSpecialHours(entries).map((entry) => ({ ...entry }));
+    return upcoming.length > 0 ? upcoming : Prisma.DbNull;
   }
 
   private resolveTime(

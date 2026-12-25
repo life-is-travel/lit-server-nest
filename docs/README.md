@@ -139,6 +139,10 @@ MoSCoW 우선순위는 제품 핵심성을 기준으로 한 분류다.
 - ✅ 설정(`settings`)에 보관함 타입별 요금/수용량/활성화 플래그와 알림 on/off 플래그가 포함된다.
 - ✅ 전화번호는 `phone_number`(점주 개인) / `store_phone_number`(고객 노출) / `notification_phone`(알림톡 수신) 3종으로 분리 저장된다.
 - ✅ 고객 노출 API에는 `store_phone_number`만 노출되며 점주 개인 `phone_number`는 노출되지 않는다.
+- ✅ 설정의 `operationSettings.specialHours`로 **특정 날짜만 다른 영업시간**을 저장한다. 형식은 `[{ date: 'YYYY-MM-DD', openTime: 'HH:mm', closeTime: 'HH:mm' }]`이고 최대 30개다. 마감 `00:00`은 그날 24시를 뜻한다.
+- ✅ 같은 날짜가 두 번 있거나 마감이 오픈보다 늦지 않으면 400으로 거절한다. 오늘(KST) 이전 날짜는 저장할 때 버리고, 나머지는 날짜순으로 저장한다. 조회 응답에도 지난 날짜는 넣지 않는다.
+- ✅ `specialHours`를 안 보내면 기존 값을 유지하고(예전 앱 호환), 빈 배열을 보내면 모두 지운다.
+- ✅ 그날의 영업시간은 임시 휴무(`holidayStartDate~holidayEndDate`) > `specialHours` > 공휴일(`publicHoliday`) > 요일별 순서로 적용한다. 서버는 값을 내려주고 적용은 클라이언트(랜딩·매장 앱)가 한다. 예약 생성 API는 지금처럼 영업시간을 검사하지 않는다.
 - ✅ PIN 설정·검증이 동작하고, PIN 검증은 분당 5회로 제한된다.
 - ✅ PIN 검증을 5회 연속 실패하면 잠금되고(`store_pin_failed_count`/`store_pin_locked_until`), 잠금 해제 시각까지 검증이 거부된다.
 
@@ -159,6 +163,7 @@ MoSCoW 우선순위는 제품 핵심성을 기준으로 한 분류다.
 - ✅ 목록은 키워드 검색과 위치 검색(`lat`/`lng`/`range`)을 지원한다.
 - ✅ 노출 필드는 고객 안전 정보로 축약되며 `store_phone_number`만 포함하고 점주 `phone_number`는 포함하지 않는다.
 - ✅ 상세 조회가 동작한다.
+- ✅ `operatingHours.specialHours`에 특정 날짜 영업시간(F-003)이 그대로 내려간다. 없으면 `null`이다.
 - ✅ 탈퇴한 매장(`closed_at` 있음, F-001)은 목록·상세 모두에서 제외된다(상세는 404 `NOT_FOUND`).
 
 ### F-006 비회원 예약 (`api/guest/reservations`)
