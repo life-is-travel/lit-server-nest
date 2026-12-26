@@ -68,4 +68,22 @@ describe('toStoreSettingsResponse', () => {
       [null, null, null, null, null, null, null],
     );
   });
+
+  it('returns upcoming specialHours only, and an empty list when unset', () => {
+    const upcoming = {
+      date: '2999-12-26',
+      openTime: '12:00',
+      closeTime: '16:00',
+    };
+    const read = (special_hours: unknown) =>
+      toStoreSettingsResponse({
+        storeId: 'store_1',
+        hours: { special_hours } as never,
+      }).operationSettings?.specialHours;
+
+    expect(read([{ ...upcoming, date: '2020-01-01' }, upcoming])).toEqual([
+      upcoming,
+    ]);
+    expect(read(null)).toEqual([]);
+  });
 });
