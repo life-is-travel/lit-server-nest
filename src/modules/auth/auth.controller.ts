@@ -79,6 +79,9 @@ export class AuthController {
     return this.authService.register(dto);
   }
 
+  // 성공한 로그인도 횟수에 들어가서 기본 한도(15분 5회)면 로그아웃·재로그인·계정 전환만으로 막힌다.
+  // 비밀번호 대입은 5회 실패 시 10분 잠금(AuthService.login)이 막으므로 여기는 연타만 막는다.
+  @Throttle({ default: { limit: 10, ttl: 60_000 } })
   @Post('login')
   @HttpCode(HttpStatus.OK)
   @ApiOperation({

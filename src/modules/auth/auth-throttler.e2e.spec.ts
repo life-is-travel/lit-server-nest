@@ -58,17 +58,16 @@ describe('AuthController 요청 횟수 제한', () => {
     }
   });
 
-  it('로그인은 같은 이메일로 15분에 5번까지만 받는다', async () => {
-    for (let i = 0; i < 5; i += 1) {
-      await request(app.getHttpServer())
+  it('로그인은 성공이 6번 넘게 이어져도 막지 않고, 같은 이메일로 1분에 10번까지 받는다', async () => {
+    const login = () =>
+      request(app.getHttpServer())
         .post('/api/auth/login')
-        .send({ email: 'owner@example.com', password: 'x' })
-        .expect(200);
+        .send({ email: 'owner@example.com', password: 'x' });
+
+    for (let i = 0; i < 10; i += 1) {
+      await login().expect(200);
     }
-    await request(app.getHttpServer())
-      .post('/api/auth/login')
-      .send({ email: 'owner@example.com', password: 'x' })
-      .expect(429);
+    await login().expect(429);
   });
 
   it('이메일 인증번호 확인은 로그인 한도(15분 5회)에 묶이지 않고 분당 10번까지 받는다', async () => {
