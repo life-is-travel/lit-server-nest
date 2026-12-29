@@ -2,24 +2,31 @@ import { Module } from '@nestjs/common';
 import { PrismaModule } from '../../common/database/prisma.module';
 import { AdminAuthModule } from '../admin-auth/admin-auth.module';
 import { AuthModule } from '../auth/auth.module';
+import { AdminMessagesController } from './admin-messages.controller';
 import { AdminStoresController } from './admin-stores.controller';
+import { AdminMessageRetentionService } from './services/admin-message-retention.service';
+import { AdminMessageSenderService } from './services/admin-message-sender.service';
+import { AdminMessageService } from './services/admin-message.service';
 import { AdminStoreMetricsService } from './services/admin-store-metrics.service';
 import { AdminStoreReservationsService } from './services/admin-store-reservations.service';
 import { AdminStoreService } from './services/admin-store.service';
 import { AdminStoreTimeseriesService } from './services/admin-store-timeseries.service';
 
 /**
- * F-018 관리자 매장 운영 현황. AdminAuthGuard는 AdminAuthModule에서,
- * AuthThrottlerGuard는 AuthModule에서 가져온다.
+ * F-018 관리자 매장 운영 현황, F-029 예약 안내 메시지. AdminAuthGuard는 AdminAuthModule에서,
+ * AuthThrottlerGuard·MailService는 AuthModule에서 가져온다.
  */
 @Module({
   imports: [PrismaModule, AuthModule, AdminAuthModule],
-  controllers: [AdminStoresController],
+  controllers: [AdminStoresController, AdminMessagesController],
   providers: [
     AdminStoreService,
     AdminStoreMetricsService,
     AdminStoreTimeseriesService,
     AdminStoreReservationsService,
+    AdminMessageService,
+    AdminMessageSenderService,
+    AdminMessageRetentionService,
   ],
 })
 export class AdminModule {}

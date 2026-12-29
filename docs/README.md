@@ -87,6 +87,7 @@ MoSCoW 우선순위는 제품 핵심성을 기준으로 한 분류다.
 | F-026 | 점주 계정 1개로 여러 매장(다매장)·매장 폐점 | `api/auth/login`, `api/auth/stores*`, `api/auth/store-closure` | Must | 구현완료 |
 | F-027 | 테스트 매장(내부 테스트·앱 심사용) 고객 목록 제외 | `api/customer/stores` | Must | 구현완료 |
 | F-028 | 매장 정보 자동 번역(영·일·중) | `api/customer/stores`, 서버 스케줄러 | Must | 구현완료 |
+| F-029 | 관리자 예약 안내 메시지 발송 | `api/admin/messages` | Should | 구현완료(마이그레이션 적용 필요) |
 
 ---
 
@@ -494,6 +495,28 @@ MoSCoW 우선순위는 제품 핵심성을 기준으로 한 분류다.
 - ✅ 번역은 Claude API(`ANTHROPIC_API_KEY`, 모델 `STORE_TRANSLATION_MODEL` 기본 `claude-opus-5-5`)로 한다. 키가 없으면 번역만 건너뛰고 다른 기능은 그대로 동작한다. 한 번에 최대 3개 매장을 번역하고, 실패한 매장은 1시간 뒤 다시 시도한다. 호출마다 토큰 사용량과 추정 비용을 로그에 남긴다.
 - ✅ 고객 매장 목록·상세(`GET /api/customer/stores`, `/:storeId`) 응답에 `translations: { en?: { businessName?, description?, address? }, ja?: …, zh?: … }`가 붙는다. 번역이 없는 언어·필드는 빠지며, 화면은 번역이 없으면 한국어 원문을 쓴다.
 
+### F-029 관리자 예약 안내 메시지 발송 (`api/admin/messages`, 관리자)
+**유저 스토리**: 플랫폼 관리자로서 매장 사정으로 취소된 예약이나 찾는 시각을 손님에게 알리기 위해, 예약을 골라 손님 언어로 문자나 이메일을 보내고 결과를 확인한다.
+
+> 📄 **API 명세**: [`docs/api/admin/messages.md`](api/admin/messages.md)
+> 예약 안내 전용이다. 광고·이벤트 문자는 보내지 않는다(비회원 예약에는 마케팅 수신 동의 항목이 없다).
+
+- ✅ 인증·레이트리밋은 F-018과 같다(`AdminAuthGuard`, IP당 60 req/min).
+- ✅ `POST /api/admin/messages`는 예약 번호(최대 100개)와 언어별 문장만 받는다. 연락처는 서버가 DB에서 찾으며, 요청으로 전화번호·이메일을 넣을 수 없다.
+- ✅ 채널은 저장된 연락처로 정한다. 010 휴대폰이면 문자(LMS), 아니면 이메일이 있을 때 이메일(`customer_email`, 없으면 이메일이 들어 있는 `customer_phone`), 둘 다 아니면 건너뛴다(`NO_CONTACT`). 010이 아닌 번호로는 문자를 보내지 않는다.
+- ✅ 문장은 예약 `locale`(`ko/en/ja/zh`, 그 외는 `ko`)의 것을 쓰고 `{name}`·`{store}`·`{start}`·`{end}`를 채운다. 매장명은 번역(F-028)이 있으면 번역된 이름, 시각은 한국 시간이다. 그 밖의 중괄호는 400 `VALIDATION_ERROR`다.
+- ✅ 같은 예약 그룹의 행을 여러 개 넘겨도 손님에게는 한 통만 간다.
+- ✅ `kind=cancel`은 그룹의 모든 행이 `cancelled` 또는 `rejected`일 때만 보낸다. 하나라도 살아 있으면 건너뛴다(`NOT_CANCELLED`). `{end}`를 쓰는데 찾는 시각이 없는 예약은 건너뛴다(`NO_END_TIME`).
+- ✅ 없는 예약 번호가 있으면 404 `RESERVATION_NOT_FOUND`, 받는 손님 언어의 문장이 없으면 400 `TEXT_MISSING`, 필요한 채널의 환경변수가 없으면 503 `MESSAGE_CONFIG_MISSING`이며 한 통도 보내지 않는다.
+- ✅ 받는 손님이 2명 이상이면 한국 시각 09~21시에만 보낸다. 그 밖에는 409 `QUIET_HOURS`다.
+- ✅ `dryRun=true`면 발송도 저장도 하지 않고 받는 손님·채널·완성된 문장만 돌려준다(밤에도 가능).
+- ✅ 같은 `requestId`가 다시 오면 다시 보내지 않고 저장된 결과를 돌려준다. 동시에 와도 유니크 키(`request_id`, `reservation_id`)로 한 번만 보낸다.
+- ✅ 한 명이 실패해도 나머지는 보내고 건별 결과(`accepted`/`failed`/`skipped`)를 200으로 돌려준다. `accepted`는 문자 업체·메일 서버가 접수했다는 뜻이며 수신 확인이 아니다.
+- ✅ 보내기 전에 `admin_messages`에 `pending`으로 저장하고 보낸 뒤 결과를 갱신한다. `pending`으로 남은 건은 자동으로 다시 보내지 않는다.
+- ✅ `GET /api/admin/messages?reservationId=&page=&limit=`는 발송 기록을 최신순으로 돌려준다.
+- ✅ 연락처는 `admin_messages`에 저장하지 않고, 서버 로그에 연락처와 본문을 남기지 않는다. 본문(`body`)은 90일 뒤 비운다(매일 03:40 KST).
+- ✅ 이 API는 예약 상태를 바꾸지 않는다.
+
 ---
 
 ## 4. 비기능 요구사항 (NFR)
@@ -518,7 +541,7 @@ MoSCoW 우선순위는 제품 핵심성을 기준으로 한 분류다.
 | PIN 검증 | 5 req/min |
 | 소셜 로그인 | 10 req/min |
 | 관리자 로그인·refresh(`api/admin/auth`) | 15분 / 5회 (`AUTH_RATE_LIMIT_*`) |
-| 관리자 API(`api/admin/stores`, `api/admin/feedbacks`) | 60 req/min (IP) |
+| 관리자 API(`api/admin/stores`, `api/admin/feedbacks`, `api/admin/messages`) | 60 req/min (IP) |
 | 점주 알림톡 액션 링크(`api/owner-actions/*`) | 30 req/min (IP) |
 | 비회원 리뷰 작성(`api/guest/reviews`) | 5 req/min (IP) |
 | 비회원 업로드 프리사인(`api/guest/uploads/presign`) | 15 req/min (IP) |
@@ -555,11 +578,11 @@ MoSCoW 우선순위는 제품 핵심성을 기준으로 한 분류다.
 | 제외 항목 | 사유 / 현재 상태 | 관련 테이블·자원 |
 |-----------|------------------|------------------|
 | 결제(PG/Toss) 연동 | 스키마만 존재, 로직 없음. (예약 생성→결제링크→웹훅→`payment_status=paid` 흐름 미구현) | `payments`, `payment_webhooks` |
-| 알림 이력·재발송·리마인더 | 발송 자체는 F-020으로 구현됨. `notifications` 테이블은 대시보드의 미읽음 건수 읽기만 있고 쓰기·목록·읽음 처리 API가 없으며, 전송 결과 저장·재시도·리마인더 발송 없음 | `notifications` |
+| 알림 이력·재발송·리마인더 | 발송 자체는 F-020으로 구현됨. `notifications` 테이블은 대시보드의 미읽음 건수 읽기만 있고 쓰기·목록·읽음 처리 API가 없으며, 전송 결과 저장·재시도·리마인더 발송 없음(관리자가 직접 보낸 메시지의 기록은 F-029) | `notifications` |
 | 정산(Settlement) | 스키마만 존재(수수료 기본 0.2), 생성·지급 로직 없음. F-018 운영 현황 API도 정산 테이블을 읽지 않음 | `settlement_statements`, `store_settlement_accounts`, `settlement_items/logs/errors` |
 | 웹푸시 리마인더 | 구독 스키마만 존재, 발송 로직 없음 | `push_subscriptions.sent_reminder_at` |
 | 고객센터(문의 티켓) | 스키마만 존재, 로직 없음(리뷰는 F-022로 구현됨) | `support_tickets`, `support_messages` |
-| 관리자 쓰기 작업 | 매장 정지·강제 상태 변경·정산 지급 등 관리자 변경 작업. 조회는 F-018, 인증·계정은 F-019로 이동. 관리자 계정 관리 API(초대·비활성화)는 CLI로 대체하고 API는 두지 않음 | (운영 기능 전반) |
+| 관리자 쓰기 작업 | 매장 정지·강제 상태 변경·정산 지급 등 관리자 변경 작업. 조회는 F-018, 인증·계정은 F-019, 예약 안내 메시지 발송은 F-029로 이동. 관리자 계정 관리 API(초대·비활성화)는 CLI로 대체하고 API는 두지 않음 | (운영 기능 전반) |
 | Naver/Apple 소셜 로그인 | enum/스키마만 존재, 검증 로직 없음(kakao만 구현) | `customer_auth_providers` |
 
 ---
