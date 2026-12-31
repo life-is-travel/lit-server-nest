@@ -455,6 +455,8 @@ model reservations {
   payment_method                                 String?                              @db.VarChar(50)
   payment_id                                     BigInt?                              @db.UnsignedBigInt
   qr_code                                        String?                              @db.Text
+  /// 손님 대화 전용 토큰(F-031, ascii_bin). 예약 생성 응답과 손님 메일로만 준다
+  chat_token                                     String?                              @db.VarChar(64)
   reservation_group_id                           String?                              @db.VarChar(255)
   created_at                                     DateTime?                            @default(now()) @db.Timestamp(0)
   updated_at                                     DateTime?                            @default(now()) @db.Timestamp(0)
@@ -470,6 +472,7 @@ model reservations {
   @@index([id, customer_phone], map: "idx_res_id_phone")
   @@index([customer_phone, created_at], map: "idx_res_phone_created")
   @@index([reservation_group_id], map: "idx_reservation_group")
+  @@index([chat_token], map: "idx_reservation_chat_token")
   @@index([luggage_upload_token], map: "idx_reservation_luggage_upload_token")
   @@index([store_id, start_time], map: "idx_store_date")
   @@index([store_id, status], map: "idx_store_status")
@@ -1113,6 +1116,59 @@ enum admin_messages_channel {
 enum admin_messages_status {
   pending
   accepted
+  failed
+  skipped
+}
+
+/// 손님 ↔ 매장 대화방(F-031). 예약 그룹 하나가 한 행.
+model reservation_threads {
+  /// 그룹 번호(대표 예약 id)
+  reservation_id               String                          @id @db.VarChar(255)
+  store_id                     String                          @db.VarChar(255)
+  last_sender                  reservation_threads_last_sender
+  last_message_at              DateTime                        @db.DateTime(0)
+  /// 손님이 화면에서 봤거나 메일로 받은 마지막 매장 메시지
+  customer_notified_message_id BigInt                          @default(0) @db.UnsignedBigInt
+  customer_mail_due_at         DateTime?                       @db.DateTime(0)
+  store_push_pending           Boolean                         @default(false)
+  created_at                   DateTime                        @default(now()) @db.DateTime(0)
+  reservation_messages         reservation_messages[]
+
+  @@index([store_id, last_sender, last_message_at], map: "idx_thread_store_sender")
+  @@index([customer_mail_due_at], map: "idx_thread_mail_due")
+  @@index([store_push_pending], map: "idx_thread_push_pending")
+  @@index([last_message_at], map: "idx_thread_last_message")
+}
+
+model reservation_messages {
+  id                  BigInt                                @id @default(autoincrement()) @db.UnsignedBigInt
+  reservation_id      String                                @db.VarChar(255)
+  sender              reservation_messages_sender
+  /// 직원이 보냈으면 직원 id, 점주면 NULL
+  sender_staff_id     String?                               @db.VarChar(255)
+  quick_code          String?                               @db.VarChar(40)
+  body                String                                @db.Text
+  /// 받는 사람 언어. NULL이면 원문을 보여준다
+  translated_body     String?                               @db.Text
+  translate_status    reservation_messages_translate_status
+  created_at          DateTime                              @default(now()) @db.DateTime(0)
+  reservation_threads reservation_threads                   @relation(fields: [reservation_id], references: [reservation_id], onDelete: Cascade, onUpdate: NoAction, map: "reservation_messages_thread_fk")
+
+  @@index([reservation_id, id], map: "idx_message_thread")
+}
+
+enum reservation_threads_last_sender {
+  customer
+  store
+}
+
+enum reservation_messages_sender {
+  customer
+  store
+}
+
+enum reservation_messages_translate_status {
+  ok
   failed
   skipped
 }

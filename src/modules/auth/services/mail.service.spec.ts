@@ -6,13 +6,16 @@ jest.mock('nodemailer', () => ({
   createTransport: jest.fn(),
 }));
 
-const createMailService = () => {
+const createMailService = (
+  overrides: Record<string, string | number | boolean> = {},
+) => {
   const sendMail = jest.fn().mockResolvedValue(undefined);
   const configService = {
     get: jest.fn((key: string) => {
       const values: Record<string, string | number | boolean> = {
         EMAIL_USER: 'contact@lifeistravel.io',
         EMAIL_PASSWORD: 'password',
+        ...overrides,
       };
 
       return values[key];
@@ -40,6 +43,32 @@ const createMailService = () => {
 describe('MailService', () => {
   beforeEach(() => {
     jest.clearAllMocks();
+  });
+
+  it('대화 버튼은 설정을 켰을 때만 예약 메일에 넣는다', async () => {
+    const sentText = async (enabled: boolean) => {
+      const { service, sendMail } = createMailService({
+        RESERVATION_CHAT_LINK_ENABLED: enabled,
+      });
+      await service.sendReservationCreatedEmail('guest@example.com', {
+        reservationId: 'res_123456',
+        customerName: 'Guest',
+        locale: 'en',
+        storeName: 'Bin Mama Papa',
+        startTime: new Date('2026-06-05T04:00:00.000Z'),
+        endTime: new Date('2026-06-05T14:00:00.000Z'),
+        bagCount: 1,
+        totalAmount: 4500,
+        chatToken: 'chat-token',
+      });
+      const [[mail]] = sendMail.mock.calls as [[{ text: string }]];
+      return mail.text;
+    };
+
+    expect(await sentText(false)).not.toContain('chat-token');
+    expect(await sentText(true)).toContain(
+      'https://www.lifeistravel.io/en/reservations/res_123456/chat?token=chat-token',
+    );
   });
 
   it('sends the reservation mail as HTML with a plain-text alternative', async () => {

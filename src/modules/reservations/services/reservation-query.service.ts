@@ -4,9 +4,10 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { Prisma, reservations_status } from '@prisma/client';
+import { Prisma, reservations, reservations_status } from '@prisma/client';
 import { PrismaService } from '../../../common/database/prisma.service';
 import { getKstDateRange } from '../../dashboard/utils/kst-date-range.util';
+import { getThreadState } from '../../reservation-messages/utils/thread-policy.util';
 import {
   ListCustomerReservationsQueryDto,
   ListStoreReservationsQueryDto,
@@ -46,13 +47,36 @@ export class ReservationQueryService {
         take: limit,
       }),
     ]);
+    const awaitingReply = await this.findGroupsAwaitingReply(reservations);
 
     return {
-      items: reservations.map(toReservationResponse),
+      items: reservations.map((row) => ({
+        ...toReservationResponse(row),
+        needsReply: awaitingReply.has(row.reservation_group_id ?? row.id),
+      })),
       page,
       limit,
       total,
     };
+  }
+
+  /** 마지막 메시지를 손님이 보낸 열린 대화의 그룹 번호. 목록 한 쪽에 조회 한 번이다. */
+  private async findGroupsAwaitingReply(
+    rows: reservations[],
+  ): Promise<Set<string>> {
+    const groupIds = new Set(
+      rows
+        .filter((row) => getThreadState([row]).open)
+        .map((row) => row.reservation_group_id ?? row.id),
+    );
+    if (groupIds.size === 0) {
+      return new Set();
+    }
+    const threads = await this.prisma.reservation_threads.findMany({
+      where: { reservation_id: { in: [...groupIds] }, last_sender: 'customer' },
+      select: { reservation_id: true },
+    });
+    return new Set(threads.map((thread) => thread.reservation_id));
   }
 
   async getStoreReservation(

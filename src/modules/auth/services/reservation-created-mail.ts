@@ -40,6 +40,8 @@ export type ReservationCreatedMailContext = {
   hasStoreCoupon?: boolean;
   couponValidityDays?: number | null;
   accessToken?: string | null;
+  /** 있으면 "매장에 메시지 보내기" 버튼을 넣는다(F-031) */
+  chatToken?: string | null;
 };
 
 export type BuiltMail = { subject: string; text: string; html: string };
@@ -79,6 +81,7 @@ type Copy = {
   mapGoogle: string;
   mapNaver: string;
   lookup: string;
+  chat: string;
   freeCancel: string;
   compensation: string;
   fallbackStoreName: string;
@@ -118,6 +121,7 @@ const COPY: Record<ReservationMailLocale, Copy> = {
     mapGoogle: 'Google 지도에서 보기',
     mapNaver: '📍 네이버 지도에서 보기',
     lookup: '예약 조회·취소',
+    chat: '매장에 메시지 보내기',
     freeCancel: '짐을 맡기기 전까지 무료로 취소할 수 있어요.',
     compensation: '분실·파손 시 LIT가 최대 ₩500,000까지 보상해요.',
     fallbackStoreName: 'LIT 제휴 매장',
@@ -154,6 +158,7 @@ const COPY: Record<ReservationMailLocale, Copy> = {
     mapGoogle: '📍 Open in Google Maps',
     mapNaver: 'Open in Naver Map',
     lookup: 'View or cancel reservation',
+    chat: 'Message the store',
     freeCancel: 'Free cancellation until you drop off your bags.',
     compensation: 'Loss or damage covered by LIT up to ₩500,000.',
     fallbackStoreName: 'LIT partner store',
@@ -190,6 +195,7 @@ const COPY: Record<ReservationMailLocale, Copy> = {
     mapGoogle: '📍 Googleマップで開く',
     mapNaver: 'NAVERマップで開く',
     lookup: '予約の確認・キャンセル',
+    chat: 'お店にメッセージを送る',
     freeCancel: '荷物を預けるまでは無料でキャンセルできます。',
     compensation: '紛失・破損はLITが最大₩500,000まで補償します。',
     fallbackStoreName: 'LIT提携店舗',
@@ -226,6 +232,7 @@ const COPY: Record<ReservationMailLocale, Copy> = {
     mapGoogle: '在谷歌地图中打开',
     mapNaver: '📍 在Naver地图中打开',
     lookup: '查看或取消预约',
+    chat: '给门店发消息',
     freeCancel: '寄存行李之前可免费取消。',
     compensation: '如有丢失或损坏，LIT最高赔偿₩500,000。',
     fallbackStoreName: 'LIT合作门店',
@@ -259,6 +266,22 @@ export function shortReservationCode(id: string): string {
 
 export function localePrefix(locale: ReservationMailLocale): string {
   return locale === 'ko' ? '' : '/' + locale;
+}
+
+/** 손님이 로그인 없이 예약 대화를 여는 링크(F-031) */
+export function buildReservationChatUrl(
+  locale: ReservationMailLocale,
+  reservationId: string,
+  chatToken: string,
+): string {
+  return (
+    SITE +
+    localePrefix(locale) +
+    '/reservations/' +
+    encodeURIComponent(reservationId) +
+    '/chat?token=' +
+    encodeURIComponent(chatToken)
+  );
 }
 
 export function escapeHtml(value: string): string {
@@ -363,6 +386,7 @@ type Links = {
   naver: string | null;
   storePage: string | null;
   lookup: string;
+  chat: string | null;
   coupons: string;
 };
 
@@ -399,6 +423,9 @@ function buildLinks(
       ? SITE + prefix + '/stores/' + encodeURIComponent(store.slug)
       : null,
     lookup: SITE + prefix + '/reservations' + query,
+    chat: ctx.chatToken
+      ? buildReservationChatUrl(locale, ctx.reservationId, ctx.chatToken)
+      : null,
     coupons: SITE + prefix + '/coupons' + query,
   };
 }
@@ -494,6 +521,7 @@ export function buildReservationCreatedMail(
   }
   for (const m of maps)
     textLines.push(m.label.replace('📍 ', '') + ': ' + m.href);
+  if (links.chat) textLines.push(c.chat + ': ' + links.chat);
   textLines.push(
     c.lookup + ': ' + links.lookup,
     '',
@@ -649,6 +677,7 @@ export function buildReservationCreatedMail(
     maps
       .map((m) => button(m.href, m.label, m.primary ? 'primary' : 'secondary'))
       .join('') +
+    (links.chat ? button(links.chat, c.chat, 'secondary') : '') +
     button(links.lookup, c.lookup, 'secondary') +
     '<div style="font-family:' +
     FONT +

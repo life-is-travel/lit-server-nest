@@ -83,6 +83,10 @@ export const envValidationSchema = Joi.object({
   // 매장 정보 자동 번역(F-028). 없으면 번역만 건너뛴다.
   ANTHROPIC_API_KEY: Joi.string().allow('').optional(),
   STORE_TRANSLATION_MODEL: Joi.string().allow('').optional(),
+  // 예약 메시지 번역 모델(F-031). 비우면 claude-haiku-5-5. thinking을 끌 수 있는 모델만 쓴다.
+  CHAT_TRANSLATION_MODEL: Joi.string().allow('').optional(),
+  // 예약 완료 메일의 "매장에 메시지 보내기" 버튼. 랜딩 대화 화면을 배포한 뒤 켠다.
+  RESERVATION_CHAT_LINK_ENABLED: Joi.boolean().default(false),
   // 매장 폐점 시 랜딩 재빌드(Vercel Deploy Hook). 없으면 건너뛴다.
   LANDING_DEPLOY_HOOK_URL: Joi.string().allow('').optional(),
 });

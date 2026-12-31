@@ -216,6 +216,16 @@ describe('GuestReservationService', () => {
     );
     expect(result.storeName).toBe('테스트 매장');
     expect(result.reservation.accessToken).toBe('token');
+    // 대화 토큰(F-031)은 qr_code와 다른 값이고, 예약 객체가 아니라 응답 맨 위에만 있다.
+    const [row] = tx.reservations.createMany.mock.calls[0][0].data;
+    expect(result.chatToken).toMatch(/^[\w-]{32}$/);
+    expect(row.chat_token).toBe(result.chatToken);
+    expect(row.qr_code).not.toBe(result.chatToken);
+    expect(result.reservation).not.toHaveProperty('chatToken');
+    expect(mailService.sendReservationCreatedEmail).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ chatToken: result.chatToken }),
+    );
     expect(result.reservation.locale).toBe('en');
     expect(result.reservation.groupId).toBe('res_1');
     expect(result.reservation.items).toEqual([
@@ -484,6 +494,9 @@ describe('GuestReservationService', () => {
       createManyArg.data[0].id,
     );
     expect(createManyArg.data[1].qr_code).toBe(createManyArg.data[0].qr_code);
+    expect(createManyArg.data[1].chat_token).toBe(
+      createManyArg.data[0].chat_token,
+    );
     expect(createManyArg.data[1].customer_id).toBe(
       createManyArg.data[0].customer_id,
     );
