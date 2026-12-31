@@ -358,6 +358,12 @@ export class CreateGuestReservationResponseDto {
 
   @ApiProperty()
   storeName!: string;
+
+  @ApiProperty({
+    description:
+      '매장과의 대화(F-031)를 여는 토큰입니다. 이 응답과 손님 메일로만 줍니다.',
+  })
+  chatToken!: string;
 }
 
 export class GuestReservationListResponseDto {

@@ -6,6 +6,10 @@ import {
   type ReservationCreatedMailContext,
 } from './reservation-created-mail';
 import {
+  buildReservationReplyMail,
+  type ReservationReplyMailParams,
+} from './reservation-reply-mail';
+import {
   buildReviewRequestMail,
   type ReviewRequestMailParams,
 } from './review-request-mail';
@@ -48,8 +52,23 @@ export class MailService {
     email: string,
     context: ReservationCreatedMailContext,
   ): Promise<void> {
-    const mail = buildReservationCreatedMail(email, context);
+    // 랜딩 대화 화면이 배포되기 전에는 메일에 대화 버튼을 넣지 않는다(F-031).
+    const chatLinkEnabled = this.configService.get<boolean>(
+      'RESERVATION_CHAT_LINK_ENABLED',
+      false,
+    );
+    const mail = buildReservationCreatedMail(email, {
+      ...context,
+      chatToken: chatLinkEnabled ? context.chatToken : null,
+    });
     await this.sendMail({ to: email, ...mail });
+  }
+
+  async sendReservationReplyEmail(
+    to: string,
+    params: ReservationReplyMailParams,
+  ): Promise<void> {
+    await this.sendMail({ to, ...buildReservationReplyMail(params) });
   }
 
   async sendMail(options: SendMailOptions): Promise<void> {

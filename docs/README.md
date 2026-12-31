@@ -88,6 +88,7 @@ MoSCoW 우선순위는 제품 핵심성을 기준으로 한 분류다.
 | F-027 | 테스트 매장(내부 테스트·앱 심사용) 고객 목록 제외 | `api/customer/stores` | Must | 구현완료 |
 | F-028 | 매장 정보 자동 번역(영·일·중) | `api/customer/stores`, 서버 스케줄러 | Must | 구현완료 |
 | F-029 | 관리자 예약 안내 메시지 발송 | `api/admin/messages` | Should | 구현완료(마이그레이션 적용 필요) |
+| F-031 | 손님 ↔ 매장 예약 메시지(자동 번역) | `api/guest/reservations/:id/messages`, `api/store/*messages`, `api/store/message-threads` | Should | 구현완료(마이그레이션 적용 필요) |
 
 ---
 
@@ -174,6 +175,7 @@ MoSCoW 우선순위는 제품 핵심성을 기준으로 한 분류다.
 - ✅ 예약 생성 시 그룹의 각 타입 행은 즉시 자동 승인되어 **항상** `confirmed`로 전환되고, 「보관함 배정 규칙」(F-004)으로 보관함이 붙는다. 붙일 보관함이 없어도 `pending`으로 남기지 않는다.
 - ✅ `availability`는 시간대별·타입별 가용 수량을 반환한다.
 - ✅ 목록은 `?phoneNumber=`로, 상세는 `?token=`(접근 토큰)으로 조회된다.
+- ✅ 예약 생성 응답은 `{ reservation, storeName, chatToken }`이다. `chatToken`은 매장과의 대화(F-031)를 여는 값이며 목록·상세 조회 응답에는 없다.
 - ✅ `/:id/cancel` 취소는 전화번호 검증을 통과해야 동작한다.
 - ✅ `cleanup`은 미결제 상태로 30분(TTL) 경과한 비회원 예약을 정리한다. 자동 승인되어 `confirmed`가 된 미결제 예약도 대상이며, 취소 시 점유 중이던 보관함을 반납한다.
 - ✅ 비회원 예약 API는 기본 분당 10회, cleanup 3회, availability/상세 30회로 제한된다.
@@ -190,7 +192,7 @@ MoSCoW 우선순위는 제품 핵심성을 기준으로 한 분류다.
 ### F-008 점주 예약 운영 (`api/reservations`, 점주)
 **유저 스토리**: 점주로서 예약을 처리하기 위해 승인·거절·취소·상태변경·체크인을 한다.
 
-- ✅ 목록은 `status`/`date` 필터로 조회된다.
+- ✅ 목록은 `status`/`date` 필터로 조회된다. 각 항목의 `needsReply`는 손님 메시지가 매장의 답을 기다리는지다(F-031).
 - ✅ 점주가 생성한 예약(`POST /api/reservations`)도 생성 즉시 **항상** `confirmed`가 되며 보관함은 「보관함 배정 규칙」(F-004)을 따른다.
 - ✅ `/approve`는 호환용으로 남는다(새 흐름에서 `pending`이 생기지 않음). 기존 `pending` 예약을 승인하면 같은 배정 규칙으로 보관함을 붙이고, 붙일 보관함이 없어도 `confirmed`로 승인한다.
 - ✅ `/reject` 거절, `/cancel` 취소, `/status` 상태 수정이 동작한다.
@@ -358,7 +360,7 @@ MoSCoW 우선순위는 제품 핵심성을 기준으로 한 분류다.
 - ✅ 리뷰 요청 링크는 `www.lifeistravel.io[/locale]/review/{id}?token={qr_code}`이며 예약에 `qr_code`가 없으면 발송을 건너뛴다.
 - ✅ 채널별 환경변수(`SOLAPI_*`, `DISCORD_RESERVATION_WEBHOOK_URL`, `EMAIL_*`)가 없으면 해당 채널만 건너뛰며 부팅은 실패하지 않는다. 알림톡 템플릿은 점주 생성·점주 취소·고객 생성·고객 리뷰 요청 4종이다.
 - ✅ 예약 생성 확인 메일(연락처에 이메일이 있는 예약 — 비회원·회원·매장 생성 모두)은 HTML 본문 + 글자 대체본으로, 예약 로케일(`ko/en/ja/zh`, 그 외는 `ko`)로 보낸다. 제목은 `[LIT] <예약 완료> · <날짜>`(ko만 상호 포함). 본문: 예약 번호(예약 ID 마지막 `-` 뒤 끝 6자리 대문자 — 랜딩 예약 완료 화면과 같은 값), 한글 상호·주소(`address` + `detail_address`, 외국어 메일은 "택시 기사에게 이 한글 주소를" 안내), 맡기는·찾는 시각(한국 시간, 외국어는 시간대 표기, 날짜가 다르면 두 날짜), 짐 크기별 개수, 금액 + 현장 결제(현금·카드), 맡기기 전 무료 취소·최대 ₩500,000 보상 안내. 매장 외국어 표기는 서버에 두지 않는다.
-- ✅ 링크: 매장 페이지(`https://www.lifeistravel.io[/{locale}]/stores/{slug}`, slug 없으면 생략), 지도(ko=네이버 지도 주소 검색, en·ja=Google 좌표 핀, zh=네이버 + Google), 예약 조회(`/reservations?email=`). ko는 로케일 경로를 붙이지 않는다.
+- ✅ 링크: 매장 페이지(`https://www.lifeistravel.io[/{locale}]/stores/{slug}`, slug 없으면 생략), 지도(ko=네이버 지도 주소 검색, en·ja=Google 좌표 핀, zh=네이버 + Google), 예약 조회(`/reservations?email=`), `RESERVATION_CHAT_LINK_ENABLED=true`이면 매장과의 대화(F-031). ko는 로케일 경로를 붙이지 않는다.
 - ✅ 매장에 사용 중인 매장 혜택 쿠폰 정책(`enabled=1`, `type=store_benefit` — 공개 쿠폰 정책 조회와 같은 조건)이 있으면 쿠폰 칸(고정 문구 + 유효일수 = 정책 `validity_days`, 기본 7)과 쿠폰함 버튼(`/coupons?email=`)을 넣는다. 쿠폰 내용은 랜딩 쿠폰함이 보여 준다. 매장·쿠폰 조회가 실패해도 메일은 상호만으로 보낸다.
 - ✅ `notifications` 테이블에는 쓰지 않는다. 대시보드 `unreadNotifications`는 이 테이블의 `is_read=false` 건수이지만 코드가 행을 생성하지 않으므로 외부 입력이 없는 한 0이다.
 
@@ -425,7 +427,7 @@ MoSCoW 우선순위는 제품 핵심성을 기준으로 한 분류다.
 
 **직원 권한 (기본 거부)**
 - ✅ 직원 토큰은 아래 허용 목록의 API만 호출할 수 있고, 그 밖의 점주 API는 403 `OWNER_ONLY`다. 점주 토큰은 기존과 같이 모든 점주 API를 쓴다.
-- ✅ 직원 허용: 예약 목록·상세·생성·승인·체크인·노쇼·짐 점주 메모(`GET/POST /api/reservations`, `GET :id`, `GET by-code/:code`, `PUT :id/approve|checkin|no-show|luggage-owner-memo`), 예약 상태 변경(`PUT :id/status`, 단 아래 제한), 업로드 프리사인(`POST /api/uploads/presign`), 보관함 조회(`GET /api/storages`, `GET :id`), 영업 상태(`GET/PUT /api/store/status`, `POST open|close`), 매장 정보·설정 조회(`GET /api/store`, `GET /api/store/settings`), 대시보드 요약·실시간(`GET /api/dashboard/summary|realtime`), 리뷰 조회(`GET /api/reviews`, `GET statistics`), 쿠폰 정책 조회(`GET /api/store/coupons/policies`, `GET :id`), 본인 세션(`POST /api/auth/refresh|logout|staff/leave`), 푸시 기기 등록·해제(`POST/DELETE /api/store/push-devices`, F-025).
+- ✅ 직원 허용: 예약 목록·상세·생성·승인·체크인·노쇼·짐 점주 메모(`GET/POST /api/reservations`, `GET :id`, `GET by-code/:code`, `PUT :id/approve|checkin|no-show|luggage-owner-memo`), 예약 상태 변경(`PUT :id/status`, 단 아래 제한), 업로드 프리사인(`POST /api/uploads/presign`), 보관함 조회(`GET /api/storages`, `GET :id`), 영업 상태(`GET/PUT /api/store/status`, `POST open|close`), 매장 정보·설정 조회(`GET /api/store`, `GET /api/store/settings`), 대시보드 요약·실시간(`GET /api/dashboard/summary|realtime`), 리뷰 조회(`GET /api/reviews`, `GET statistics`), 쿠폰 정책 조회(`GET /api/store/coupons/policies`, `GET :id`), 본인 세션(`POST /api/auth/refresh|logout|staff/leave`), 푸시 기기 등록·해제(`POST/DELETE /api/store/push-devices`, F-025), 예약 메시지 조회·답장(`GET /api/store/message-threads`, `GET/POST /api/store/reservations/:id/messages`, F-031).
 - ✅ 직원은 예약 거절·취소(`PUT :id/reject|cancel`)를 할 수 없고, `PUT :id/status`로도 `rejected`·`cancelled`로 바꿀 수 없다(403 `OWNER_ONLY`).
 - ✅ 직원이 받는 대시보드 `summary`·`realtime` 응답의 매출 금액 필드는 `null`이다.
 - ✅ 직원이 받는 `GET /api/store` 응답과 redeem `user_info`에는 점주 개인·사업자 신원 정보(`email`, `phoneNumber`, `notificationPhone(s)`, `businessNumber`, `representativeName`)가 비어 있다(`null`/`[]`).
@@ -441,7 +443,7 @@ MoSCoW 우선순위는 제품 핵심성을 기준으로 한 분류다.
 - ✅ `DELETE /api/store/push-devices`(본문 `{ pushToken }`)는 호출한 매장의 토큰만 지운다. 앱은 로그아웃·직원 나가기 전에 호출한다.
 - ✅ 비회원·고객 예약 생성(`sendCreateNotification`)과 고객 예약 취소(`sendCancelNotification`) 때 그 매장의 점주 기기와 **활성** 직원 기기로 푸시한다. 해제된 직원 기기는 받지 않는다.
 - ✅ 푸시 문구는 점주 알림톡처럼 한국어 고정이다. 새 예약 `새 예약이 들어왔어요` / `<고객명> · <짐> · <시작 시각>`, 취소 `예약이 취소됐어요` / `<시작 시각> 예약[ N건]이 취소됐어요.` 금액은 넣지 않는다(직원 매출 가림과 같은 이유).
-- ✅ 푸시 `data`는 `{ type: 'reservation_created'|'reservation_cancelled', reservationId }`다.
+- ✅ 푸시 `data`는 `{ type: 'reservation_created'|'reservation_cancelled', reservationId }`다. 손님 메시지(F-031)는 `{ type: 'reservation_message', reservationId, storeId }`다.
 - ✅ FCM이 `registration-token-not-registered`·`invalid-registration-token`으로 답한 토큰은 발송 직후 삭제한다.
 - ✅ 직원 해제·나가기 시 그 직원 기기 토큰을, 점주 탈퇴 시 매장의 모든 기기 토큰을 같은 트랜잭션에서 삭제한다.
 - ✅ `FIREBASE_SERVICE_ACCOUNT_BASE64`(서비스 계정 JSON의 base64)가 없으면 푸시 채널만 건너뛴다. 푸시 실패는 다른 알림 채널과 예약 결과에 영향을 주지 않는다(`channel: 'push_store'` error 로그).
@@ -517,6 +519,38 @@ MoSCoW 우선순위는 제품 핵심성을 기준으로 한 분류다.
 - ✅ 연락처는 `admin_messages`에 저장하지 않고, 서버 로그에 연락처와 본문을 남기지 않는다. 본문(`body`)은 90일 뒤 비운다(매일 03:40 KST).
 - ✅ 이 API는 예약 상태를 바꾸지 않는다.
 
+### F-031 손님 ↔ 매장 예약 메시지 (자동 번역)
+**유저 스토리**: 예약한 손님과 매장(점주·직원)으로서, 서로 자기 언어로 쓰고 읽으며 도착 시간 같은 짧은 연락을 주고받는다.
+
+> 📄 **API 명세**: [`docs/api/reservation-messages.md`](api/reservation-messages.md) · 배경과 결정: [`docs/reservation-messages/design.md`](reservation-messages/design.md)
+
+**접근**
+- ✅ 손님은 예약마다 만든 `reservations.chat_token`으로만 대화를 열 수 있다. `qr_code`(accessToken)·전화번호·이메일로는 열 수 없다(404 `RESERVATION_NOT_FOUND`).
+- ✅ `chat_token`은 비회원 예약 생성 응답의 `chatToken`과 손님 메일의 대화 링크로만 나간다. 예약 조회·목록 응답에는 어떤 상태에서도 없다.
+- ✅ `chat_token`이 없는 예약(배포 전 예약, 회원·매장이 만든 예약)은 대화가 닫혀 있다.
+- ✅ 매장은 점주·직원 JWT로 자기 매장 예약의 대화만 본다. 직원이 보내면 `sender_staff_id`를 남긴다.
+
+**대화방**
+- ✅ 예약 그룹 하나에 대화방 하나다. 그룹의 어느 예약 id로 와도 같은 대화방이며, 첫 메시지를 보낼 때 만들어진다.
+- ✅ 그룹에 `confirmed`·`in_progress`가 있으면 열려 있고, 모두 끝났으면 `completed` 예약의 `COALESCE(actual_end_time, end_time) + 24시간`까지 열려 있다. 그 밖에는 읽기만 되고 보내면 409 `THREAD_CLOSED`다.
+- ✅ 메시지는 앞뒤 공백을 빼고 1~1,000자다. 넘으면 400 `MESSAGE_TOO_LONG`이다. 손님은 대화 하나에 10분 20건까지 보낼 수 있다(넘으면 429).
+- ✅ 조회는 최근 50개, `after`를 주면 그 뒤 메시지만 오래된 순으로 최대 50개다.
+
+**번역**
+- ✅ 보낼 때 한 번 번역해 저장한다(손님 → 매장은 한국어, 매장 → 손님은 예약 언어). 같은 언어와 빠른 답장은 번역 API를 부르지 않는다.
+- ✅ 번역은 Claude API(`ANTHROPIC_API_KEY`, 모델 `CHAT_TRANSLATION_MODEL` 기본 `claude-haiku-5-5`)로 하고 3초 안에 끝나지 않거나 실패하면 원문을 전달한다(`translateFailed: true`). 키가 없어도 대화는 동작한다.
+- ✅ 메시지 안의 지시문은 따르지 않고 번역만 한다.
+
+**알림**
+- ✅ 손님 메시지는 영업 중이면 바로 매장 푸시(F-025)로 보낸다. 영업시간 밖이면 문을 연 뒤 10분 안에 매장마다 한 번만 보내고, 그 전에 매장이 답하면 보내지 않는다. 영업시간 정보가 없는 매장은 바로 보낸다.
+- ✅ 매장 답장은 3분 동안 모아 손님 메일 한 통으로 보낸다. 그사이 손님이 대화 화면에서 봤으면 보내지 않는다. 이메일이 없는 예약에는 보내지 않는다.
+- ✅ 예약 완료 메일(F-020)의 "매장에 메시지 보내기" 버튼은 `RESERVATION_CHAT_LINK_ENABLED=true`일 때만 들어간다(랜딩 대화 화면 배포 후 켠다).
+- ✅ 매장 예약 목록(`GET /api/reservations`)의 `needsReply`는 대화가 열려 있고 마지막 메시지를 손님이 보냈을 때 `true`다.
+
+**개인정보**
+- ✅ 대화가 닫히고 90일이 지나면 대화를 삭제한다(매일 03:50 KST).
+- ✅ 대화 응답에 전화번호·이메일을 넣지 않고, 로그에 메시지 본문과 토큰을 남기지 않는다. 관리자 열람 기능은 없다.
+
 ---
 
 ## 4. 비기능 요구사항 (NFR)
@@ -544,6 +578,8 @@ MoSCoW 우선순위는 제품 핵심성을 기준으로 한 분류다.
 | 관리자 API(`api/admin/stores`, `api/admin/feedbacks`, `api/admin/messages`) | 60 req/min (IP) |
 | 점주 알림톡 액션 링크(`api/owner-actions/*`) | 30 req/min (IP) |
 | 비회원 리뷰 작성(`api/guest/reviews`) | 5 req/min (IP) |
+| 손님 예약 메시지 조회 | 120 req/min (IP) |
+| 손님 예약 메시지 보내기 | 10분 / 20건 (대화 토큰) |
 | 비회원 업로드 프리사인(`api/guest/uploads/presign`) | 15 req/min (IP) |
 | 비회원 짐 사진 multipart 업로드 | 10 req/min (비회원 예약 기본값 상속) |
 

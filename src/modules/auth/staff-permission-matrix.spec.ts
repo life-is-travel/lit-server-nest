@@ -2,6 +2,7 @@ import { Reflector } from '@nestjs/core';
 import { StoreCouponPoliciesController } from '../coupons/store-coupon-policies.controller';
 import { DashboardController } from '../dashboard/dashboard.controller';
 import { StorePushDevicesController } from '../push/store-push-devices.controller';
+import { StoreReservationMessagesController } from '../reservation-messages/store-reservation-messages.controller';
 import { ReservationsController } from '../reservations/reservations.controller';
 import { StoreReviewsController } from '../reviews/store-reviews.controller';
 import { StaffAuthController } from '../staff/staff-auth.controller';
@@ -46,6 +47,12 @@ const STAFF_ALLOWED: Record<string, string[]> = {
   StoreStaffController: [],
   // 직원 기기도 새 예약·취소 푸시를 받는다
   StorePushDevicesController: ['register', 'unregister'],
+  // 직원도 손님 메시지에 답한다(F-031)
+  StoreReservationMessagesController: [
+    'listAwaitingReply',
+    'listMessages',
+    'sendMessage',
+  ],
   AuthController: [],
   // 다매장 목록·전환·추가는 점주 전용(F-026)
   OwnerStoresController: [],
@@ -62,6 +69,7 @@ const CONTROLLERS = [
   StaffAuthController,
   StoreStaffController,
   StorePushDevicesController,
+  StoreReservationMessagesController,
   AuthController,
   OwnerStoresController,
 ];

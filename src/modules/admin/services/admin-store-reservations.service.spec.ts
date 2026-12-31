@@ -37,6 +37,7 @@ const createReservation = (
   payment_method: null,
   payment_id: null,
   qr_code: null,
+  chat_token: null,
   reservation_group_id: 'res_1',
   created_at: new Date('2026-09-09T01:00:00.000Z'),
   updated_at: new Date('2026-09-09T01:00:00.000Z'),

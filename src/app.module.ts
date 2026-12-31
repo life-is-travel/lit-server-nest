@@ -17,6 +17,7 @@ import { DashboardModule } from './modules/dashboard/dashboard.module';
 import { FeedbacksModule } from './modules/feedbacks/feedbacks.module';
 import { HealthModule } from './modules/health/health.module';
 import { PublicHolidaysModule } from './modules/public-holidays/public-holidays.module';
+import { ReservationMessagesModule } from './modules/reservation-messages/reservation-messages.module';
 import { ReservationsModule } from './modules/reservations/reservations.module';
 import { StoragesModule } from './modules/storages/storages.module';
 import { StoresModule } from './modules/stores/stores.module';
@@ -58,6 +59,7 @@ import { StoreTranslationsModule } from './modules/store-translations/store-tran
     StaffModule,
     StoragesModule,
     ReservationsModule,
+    ReservationMessagesModule,
     DashboardModule,
     FeedbacksModule,
     NotificationsModule,

@@ -116,6 +116,12 @@ export class ReservationResponseDto {
 
   @ApiPropertyOptional()
   actualEndTime?: Date | null;
+
+  @ApiPropertyOptional({
+    description:
+      '손님 메시지가 매장의 답을 기다리는지(F-031). 매장 예약 목록에만 있습니다.',
+  })
+  needsReply?: boolean;
 }
 
 export class ReservationListResponseDto {

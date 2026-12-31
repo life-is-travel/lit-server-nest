@@ -138,6 +138,7 @@ export class GuestReservationService {
     // 이메일 연락처는 길 수 있으므로 잘라서 customer_id(VarChar(255)) 한도를 넘지 않게 한다.
     const customerId = `guest_${phoneNumber.slice(0, 64)}_${Date.now()}`;
     const accessToken = this.generateAccessToken();
+    const chatToken = randomBytes(24).toString('base64url');
     const paymentKey = dto.paymentKey ?? dto.payment_key;
     const orderId = dto.orderId ?? dto.order_id;
     const locale = normalizeReservationLocale(dto.locale);
@@ -197,6 +198,7 @@ export class GuestReservationService {
           payment_method: 'card',
           payment_id: index === 0 ? (payment?.id ?? null) : null,
           qr_code: accessToken,
+          chat_token: chatToken,
           reservation_group_id: groupId,
           // 짐 사진/메모는 그룹 대표 행(index 0)에만 저장 — 조회가 대표 기준.
           luggage_image_urls:
@@ -239,7 +241,7 @@ export class GuestReservationService {
       true,
     );
 
-    await this.sendReservationCreatedEmailSafely(reservation);
+    await this.sendReservationCreatedEmailSafely(reservation, chatToken);
 
     // 알림 fan-out (fire-and-forget) — 실패해도 예약 결과에 영향 없음
     const ownerPhone = resolveOwnerPhone(
@@ -274,6 +276,7 @@ export class GuestReservationService {
     return {
       reservation,
       storeName: toGuestStoreName(store),
+      chatToken,
     };
   }
 
@@ -1162,6 +1165,7 @@ export class GuestReservationService {
 
   private async sendReservationCreatedEmailSafely(
     reservation: GuestReservationResponseDto,
+    chatToken: string,
   ): Promise<void> {
     if (!reservation.email) {
       return;
@@ -1187,6 +1191,7 @@ export class GuestReservationService {
         hasStoreCoupon: storeInfo.hasStoreCoupon,
         couponValidityDays: storeInfo.couponValidityDays,
         accessToken: reservation.accessToken,
+        chatToken,
       })
       .catch((error: unknown) => {
         this.logger.warn({
