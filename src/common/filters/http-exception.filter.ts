@@ -7,6 +7,7 @@ import {
   Logger,
 } from '@nestjs/common';
 import { Request, Response } from 'express';
+import { maskUrlToken } from '../../config/logger.config';
 import { ApiErrorBody, ApiErrorResponse } from '../responses/api-response.type';
 
 type HttpExceptionResponse = {
@@ -33,7 +34,7 @@ export class HttpExceptionFilter implements ExceptionFilter {
         statusCode: status,
         errorCode: error.code,
         method: request.method,
-        path: request.originalUrl ?? request.url,
+        path: maskUrlToken(request.originalUrl ?? request.url),
         requestId: request.id,
         message: error.message,
       });

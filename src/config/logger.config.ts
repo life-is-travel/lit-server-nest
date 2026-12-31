@@ -8,12 +8,17 @@ const REDACT_PATHS = [
   'req.headers.cookie',
   'req.body.password',
   'req.body.token',
+  'req.query.token',
   'req.body.refreshToken',
   'req.body.accessToken',
   'req.body.code',
   'req.body.storePin',
   'res.headers["set-cookie"]',
 ];
+
+/** 예약 조회·리뷰·대화 링크의 token은 그 자체로 권한이라 로그에 남기지 않는다. */
+export const maskUrlToken = (url: string): string =>
+  url.replace(/([?&]token=)[^&]*/gi, '$1[REDACTED]');
 
 const getRequestId = (req: IncomingMessage): string => {
   const incomingRequestId = req.headers['x-request-id'];
@@ -41,6 +46,9 @@ export const createLoggerParams = (configService: ConfigService): Params => {
         const requestId = getRequestId(req);
         res.setHeader('x-request-id', requestId);
         return requestId;
+      },
+      serializers: {
+        req: (req: { url: string }) => ({ ...req, url: maskUrlToken(req.url) }),
       },
       redact: {
         paths: REDACT_PATHS,
