@@ -88,6 +88,7 @@ MoSCoW 우선순위는 제품 핵심성을 기준으로 한 분류다.
 | F-027 | 테스트 매장(내부 테스트·앱 심사용) 고객 목록 제외 | `api/customer/stores` | Must | 구현완료 |
 | F-028 | 매장 정보 자동 번역(영·일·중) | `api/customer/stores`, 서버 스케줄러 | Must | 구현완료 |
 | F-029 | 관리자 예약 안내 메시지 발송 | `api/admin/messages` | Should | 구현완료(마이그레이션 적용 필요) |
+| F-030 | 관리자 예약 취소 | `api/admin/reservations/:id/cancel` | Should | 구현완료 |
 | F-031 | 손님 ↔ 매장 예약 메시지(자동 번역) | `api/guest/reservations/:id/messages`, `api/store/*messages`, `api/store/message-threads` | Should | 구현완료(마이그레이션 적용 필요) |
 
 ---
@@ -519,6 +520,18 @@ MoSCoW 우선순위는 제품 핵심성을 기준으로 한 분류다.
 - ✅ 연락처는 `admin_messages`에 저장하지 않고, 서버 로그에 연락처와 본문을 남기지 않는다. 본문(`body`)은 90일 뒤 비운다(매일 03:40 KST).
 - ✅ 이 API는 예약 상태를 바꾸지 않는다.
 
+### F-030 관리자 예약 취소 (`api/admin/reservations/:id/cancel`, 관리자)
+
+상세: [`docs/api/admin/reservations.md`](api/admin/reservations.md)
+
+- 유저 스토리: 운영자로서, 매장이 갑자기 쉬게 됐을 때 매장 앱을 거치지 않고 예약을 취소하고 싶다.
+- ✅ 인증·레이트리밋은 F-018과 같다(`AdminAuthGuard`, IP당 60 req/min).
+- ✅ `pending`·`pending_approval`·`confirmed`만 취소한다. 묶음 예약은 전체를 취소하며, 보관 중·완료·노쇼 행이 하나라도 있으면 409 `NOT_CANCELLABLE`이고 아무것도 바꾸지 않는다.
+- ✅ 결제된(`paid`) 예약은 409 `ALREADY_PAID`다. 환불은 하지 않는다.
+- ✅ 배정된 보관함을 풀고, 손님 취소와 같은 점주 알림을 보낸다. 손님에게는 보내지 않는다(F-029로 따로 보낸다).
+- ✅ 이미 취소·거절된 예약이면 바꾸지 않고 `cancelledCount: 0`으로 성공하며 알림도 다시 보내지 않는다.
+- ✅ 누가 취소했는지는 서버 로그(`admin_reservation.cancelled`의 `adminId`)에 남는다.
+
 ### F-031 손님 ↔ 매장 예약 메시지 (자동 번역)
 **유저 스토리**: 예약한 손님과 매장(점주·직원)으로서, 서로 자기 언어로 쓰고 읽으며 도착 시간 같은 짧은 연락을 주고받는다.
 
@@ -618,7 +631,7 @@ MoSCoW 우선순위는 제품 핵심성을 기준으로 한 분류다.
 | 정산(Settlement) | 스키마만 존재(수수료 기본 0.2), 생성·지급 로직 없음. F-018 운영 현황 API도 정산 테이블을 읽지 않음 | `settlement_statements`, `store_settlement_accounts`, `settlement_items/logs/errors` |
 | 웹푸시 리마인더 | 구독 스키마만 존재, 발송 로직 없음 | `push_subscriptions.sent_reminder_at` |
 | 고객센터(문의 티켓) | 스키마만 존재, 로직 없음(리뷰는 F-022로 구현됨) | `support_tickets`, `support_messages` |
-| 관리자 쓰기 작업 | 매장 정지·강제 상태 변경·정산 지급 등 관리자 변경 작업. 조회는 F-018, 인증·계정은 F-019, 예약 안내 메시지 발송은 F-029로 이동. 관리자 계정 관리 API(초대·비활성화)는 CLI로 대체하고 API는 두지 않음 | (운영 기능 전반) |
+| 관리자 쓰기 작업 | 매장 정지·강제 상태 변경·정산 지급 등 관리자 변경 작업. 조회는 F-018, 인증·계정은 F-019, 예약 안내 메시지 발송은 F-029, 예약 취소는 F-030으로 이동. 관리자 계정 관리 API(초대·비활성화)는 CLI로 대체하고 API는 두지 않음 | (운영 기능 전반) |
 | Naver/Apple 소셜 로그인 | enum/스키마만 존재, 검증 로직 없음(kakao만 구현) | `customer_auth_providers` |
 
 ---
